@@ -13,7 +13,10 @@ final class ApplicationUpdatePrompt extends ApplicationUpdate
     public function refreshNotification(): void
     {
         Gate::authorize('sessions.manage');
-        if ($this->installStarted || $this->downloadReady) return;
+        if ($this->updateAttempted || $this->installStarted || $this->downloadReady) {
+            if ($this->updateAttempted && !$this->installStarted && !$this->downloadReady) $this->restoreUpdateAttempt();
+            return;
+        }
         $snapshot = app(UpdateReleaseFeed::class)->snapshot();
         if (!isset($snapshot['release'])) return;
         $this->applyRelease($snapshot['release']);
@@ -26,6 +29,12 @@ final class ApplicationUpdatePrompt extends ApplicationUpdate
         Gate::authorize('sessions.manage');
         $this->checkForUpdate();
         $this->showModal = true;
+    }
+
+    public function mount(): void
+    {
+        parent::mount();
+        if ($this->updateAttempted) $this->showModal = true;
     }
 
     public function dismiss(): void

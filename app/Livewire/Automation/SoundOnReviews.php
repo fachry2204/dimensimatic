@@ -3,7 +3,7 @@
 namespace App\Livewire\Automation;
 
 use App\Enums\Platform;
-use App\Jobs\PublishSoundOnRelease;
+use App\Actions\Automation\QueuePublishReleases;
 use App\Models\PublishRelease;
 use App\Services\Automation\PlaywrightClient;
 use App\Services\Automation\SessionManager;
@@ -154,7 +154,12 @@ final class SoundOnReviews extends Component
 
     private function storeCmsReleases(array $releases): void
     {
-        $ids = app(\App\Actions\Automation\StoreCmsPublishReleases::class)->handle($releases);
+        $hasActiveBatch = $this->hasActivePublishBatch();
+        [$ids, $queued] = DB::transaction(function () use ($releases): array {
+            $ids = app(\App\Actions\Automation\StoreCmsPublishReleases::class)->handle($releases);
+            return [$ids, app(QueuePublishReleases::class)->handle($ids)];
+        }, 3);
+        $this->rememberPublishBatch($queued, $hasActiveBatch);
         $this->selectedIds = [];
         Cache::forever('draft-table-snapshot:'.auth()->id(), array_values(array_filter($ids)));
         $this->showDrafts = true;
@@ -162,7 +167,7 @@ final class SoundOnReviews extends Component
         $this->collectionStatus = 'completed';
         $this->collectedDrafts = count(array_filter($ids));
         $this->totalDrafts = count($releases);
-        $this->message = count($releases).' rilisan Under Review CMS berhasil diambil. Pilih rilisan untuk mencari draft Aggregator dan publish.';
+        $this->message = count($ids).' rilisan Under Review CMS berhasil diambil. '.count($queued).' rilisan langsung diantrikan untuk publish Aggregator dan Upload Release CMS. '.(count($ids) - count($queued)).' dilewati karena sudah diproses, sedang berjalan, atau memerlukan pemeriksaan.';
     }
 
     public function toggleAll(): void
@@ -184,30 +189,26 @@ final class SoundOnReviews extends Component
 
             return;
         }
-        $hasActiveBatch = PublishRelease::query()->whereIn('id', $this->publishBatchIds)
-            ->whereIn('status', ['queued', 'publishing', 'updating_cms'])->exists();
-        $count = 0;
-        $queuedIds = [];
-        foreach (array_unique($this->selectedIds) as $id) {
-            $count += DB::transaction(function () use ($id, &$queuedIds): int {
-                $item = $this->visibleDraftQuery()->lockForUpdate()->find($id);
-                if (! $item || ! in_array($item->status, ['draft', 'failed'], true) || ! $item->cms_release_url) {
-                    return 0;
-                }
-                $item->update(['status' => 'queued', 'error' => null, 'progress_attempt' => null, 'progress_percent' => $item->soundon_published_at ? 85 : 1, 'progress_message' => $item->soundon_published_at ? 'Menunggu antrean untuk melanjutkan CMS' : 'Menunggu antrean publish']);
-                PublishSoundOnRelease::dispatch($item->id)->beforeCommit();
-
-                $queuedIds[] = $item->id;
-
-                return 1;
-            }, 3);
-        }
+        $hasActiveBatch = $this->hasActivePublishBatch();
+        $visibleIds = $this->visibleDraftQuery()->whereIn('id', $this->selectedIds)->pluck('id')->all();
+        $queuedIds = app(QueuePublishReleases::class)->handle($visibleIds, true);
         $this->selectedIds = [];
-        if ($queuedIds !== []) {
+        $this->rememberPublishBatch($queuedIds, $hasActiveBatch);
+        $this->message = count($queuedIds).' rilisan diantrikan. Setelah Aggregator berhasil, status CMS diubah melalui Upload Release.';
+    }
+
+    private function hasActivePublishBatch(): bool
+    {
+        return PublishRelease::query()->whereIn('id', $this->publishBatchIds)
+            ->whereIn('status', ['queued', 'publishing', 'updating_cms'])->exists();
+    }
+
+    private function rememberPublishBatch(array $queuedIds, bool $hasActiveBatch): void
+    {
+        if ($queuedIds !== [] || !$hasActiveBatch) {
             $this->publishBatchIds = array_values(array_unique([...($hasActiveBatch ? $this->publishBatchIds : []), ...$queuedIds]));
         }
         Cache::put('publish-batch:'.auth()->id(), $this->publishBatchIds, now()->addDays(7));
-        $this->message = $count.' rilisan diantrikan. Setelah Aggregator berhasil, status CMS diubah melalui Upload Release.';
     }
 
     private function pollPublishProgress(PlaywrightClient $worker): void

@@ -109,7 +109,8 @@ final class ApplicationUpdateTest extends TestCase
             ->assertSet('updateAvailable', true)
             ->assertSee('Update tersedia: v1.1.41')
             ->call('downloadAndInstall', true)
-            ->assertSet('message', 'Installer update v1.1.41 berhasil didownload. Jalankan file installer untuk menyelesaikan update.');
+            ->assertSet('updateStage', 'manual')
+            ->assertSee('worker sudah berhenti')->assertSee('installer perlu dijalankan secara manual');
 
         $this->assertFileExists(storage_path('app/updates/Dimensimatic-Setup-v1.1.41.exe'));
         $this->assertSame('installer-binary', file_get_contents(storage_path('app/updates/Dimensimatic-Setup-v1.1.41.exe')));
@@ -141,11 +142,11 @@ final class ApplicationUpdateTest extends TestCase
     public function test_desktop_host_launches_downloaded_installer_and_closes_application(): void
     {
         $componentSource = file_get_contents(base_path('app/Livewire/Automation/ApplicationUpdate.php'));
-        $viewSource = file_get_contents(resource_path('views/livewire/automation/application-update.blade.php'));
+        $viewSource = file_get_contents(resource_path('views/livewire/automation/partials/update-handoff.blade.php'));
         $desktopSource = file_get_contents(base_path('scripts/desktop/Program.cs'));
 
         $this->assertStringContainsString("dispatch('dimensimatic-update-ready'", $componentSource);
-        $this->assertStringContainsString('window.chrome.webview.postMessage', $viewSource);
+        $this->assertStringContainsString('bridge.postMessage', $viewSource);
         $this->assertStringContainsString('WebMessageReceived +=', $desktopSource);
         $this->assertStringContainsString('TryLaunchUpdateInstaller', $desktopSource);
         $this->assertStringContainsString('ArgumentList.Add("--silent-update")', $desktopSource);
@@ -182,8 +183,8 @@ final class ApplicationUpdateTest extends TestCase
         Livewire::actingAs($admin)
             ->test(ApplicationUpdate::class)
             ->assertSee('Progress download update')
-            ->assertSee('Aplikasi otomatis ditutup setelah download selesai')
-            ->assertSee('installer dihapus otomatis');
+            ->assertSee('worker berhenti, dan cadangan siap')
+            ->assertSee('Jika halaman dibuka melalui browser, jalankan file installer secara manual.');
     }
 
     public function test_version_can_be_recovered_from_installer_name_when_release_tag_is_malformed(): void

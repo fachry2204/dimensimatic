@@ -74,6 +74,64 @@ class UpdatePromptTest extends TestCase
             ->assertSet('downloadReady', false)->assertSee('Pekerjaan belum dihentikan');
     }
 
+    public function test_polling_and_page_reload_keep_failure_visible_until_explicit_retry(): void
+    {
+        $this->admin();
+        $this->mock(UpdateReleaseFeed::class, function ($m) {
+            $m->shouldReceive('checkNow')->twice()->andReturn($this->release());
+            $m->shouldNotReceive('snapshot');
+        });
+        Http::fake(['*' => Http::response('download unavailable', 503)]);
+        $page = Livewire::test(ApplicationUpdatePrompt::class)->call('openConfirmation')->call('downloadAndInstall', true)
+            ->assertSet('updateStage', 'failed')->assertSee('Paket update belum siap')
+            ->call('refreshNotification')->assertSet('updateStage', 'failed')->assertSee('Paket update belum siap');
+        Livewire::test(ApplicationUpdatePrompt::class)->assertSet('showModal', true)
+            ->assertSee('Update belum selesai')->assertSee('Paket update belum siap')->assertSee('Cek ulang update');
+        $page->call('retryUpdateCheck')->assertSet('updateStage', 'idle')->assertSet('updateAvailable', true)
+            ->assertSee('Ya, update dan hentikan pekerjaan');
+    }
+
+    public function test_running_worker_blocks_installer_and_leaves_scheduling_disabled(): void
+    {
+        $this->admin();
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        $this->assertIsResource($socket);
+        config(['automation.worker_url' => 'http://'.stream_socket_get_name($socket, false)]);
+        AutomationSetting::current()->update(['automatic_run_enabled' => true]);
+        Http::fake(['*releases/latest' => Http::response($this->release()), '*9.9.9.exe' => Http::response('downloaded bytes')]);
+        $this->mock(UpdateBackup::class, fn ($m) => $m->shouldNotReceive('capture'));
+        try {
+            Livewire::test(ApplicationUpdatePrompt::class)->call('openConfirmation')->call('downloadAndInstall', true)
+                ->assertSet('updateStage', 'failed')->assertSet('installStarted', false)
+                ->assertSee('Sebagian worker belum berhenti');
+            $this->assertFalse(AutomationSetting::current()->automatic_run_enabled);
+        } finally { fclose($socket); }
+    }
+
+    public function test_retry_reuses_only_download_with_matching_release_checksum(): void
+    {
+        $this->admin();
+        $bytes = 'verified installer bytes '.bin2hex(random_bytes(8));
+        Http::fake(['*releases/latest' => Http::response($this->release('sha256:'.hash('sha256', $bytes))), '*9.9.9.exe' => Http::response($bytes)]);
+        $this->mock(StopWorkForUpdate::class, fn ($m) => $m->shouldReceive('handle')->twice()->andThrow(new \RuntimeException('worker busy')));
+        Livewire::test(ApplicationUpdatePrompt::class)->call('openConfirmation')
+            ->call('downloadAndInstall', true)->assertSee('worker busy')
+            ->call('downloadAndInstall', true)->assertSee('worker busy');
+        Http::assertSentCount(2);
+    }
+
+    public function test_native_launch_failure_is_persisted_as_failure_instead_of_success(): void
+    {
+        $this->admin();
+        $component = new \App\Livewire\Automation\ApplicationUpdate;
+        $component->latestVersion = '9.9.9';
+        $component->installStarted = true;
+        $component->reportInstallerLaunchFailure('Windows menolak proses installer');
+        $this->assertFalse($component->installStarted);
+        $this->assertSame('failed', $component->updateStage);
+        Livewire::test(ApplicationUpdatePrompt::class)->assertSee('Update belum selesai')->assertSee('Windows menolak proses installer');
+    }
+
     public function test_stop_for_update_preserves_completed_work_and_disables_scheduling(): void
     {
         $this->admin();

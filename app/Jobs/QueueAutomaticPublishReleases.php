@@ -3,8 +3,9 @@
 namespace App\Jobs;
 
 use App\Actions\Automation\StoreCmsPublishReleases;
+use App\Actions\Automation\QueuePublishReleases;
 use App\Enums\Platform;
-use App\Models\{AutomationRun, PublishRelease};
+use App\Models\AutomationRun;
 use App\Services\Automation\{PlaywrightClient, SessionManager};
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -44,16 +45,7 @@ final class QueueAutomaticPublishReleases implements ShouldQueue
                 if (! $run || $run->stop_requested_at || in_array($run->status->value, ['stopped', 'cancelled', 'paused'], true)
                     || data_get($run->summary_json, 'automatic_publish_collection_finished')) return;
                 $ids = $store->handle($releases);
-                $queued = [];
-                foreach ($ids as $id) {
-                    $item = PublishRelease::lockForUpdate()->find($id);
-                    // Failed/blocked releases need operator review; never blindly retry Submit on a schedule.
-                    if (! $item || $item->status !== 'draft' || ! $item->cms_release_url) continue;
-                    $item->update(['status' => 'queued', 'error' => null, 'progress_attempt' => null,
-                        'progress_percent' => $item->soundon_published_at ? 85 : 1, 'progress_message' => 'Menunggu antrean publish otomatis']);
-                    PublishSoundOnRelease::dispatch($id)->beforeCommit();
-                    $queued[] = $id;
-                }
+                $queued = app(QueuePublishReleases::class)->handle($ids);
                 $run->update(['summary_json' => [...($run->summary_json ?? []),
                     'automatic_publish_ids' => $queued, 'automatic_publish_collected' => count($ids),
                     'automatic_publish_item_ids' => $ids,

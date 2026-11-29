@@ -55,25 +55,12 @@
                     <div wire:loading.remove wire:target="downloadAndInstall" class="h-full w-0 rounded-full bg-indigo-600"></div>
                     <div wire:loading wire:target="downloadAndInstall" class="h-full w-2/3 animate-pulse rounded-full bg-indigo-600"></div>
                 </div>
-                <p class="mt-2 text-xs text-slate-400">Aplikasi otomatis ditutup setelah download selesai, installer terbuka otomatis, lalu file installer dihapus otomatis setelah update.</p>
+                <p class="mt-2 text-xs text-slate-400">Dari aplikasi desktop, installer dijalankan setelah paket terverifikasi, worker berhenti, dan cadangan siap. Jika halaman dibuka melalui browser, jalankan file installer secara manual.</p>
             </div>
         </article>
 
         <div class="info-banner mt-6"><strong>Syarat update</strong><span>GitHub Release harus memakai tag versi seperti v1.1.41 dan memiliki asset installer bernama Dimensimatic-Setup-v1.1.41.exe.</span></div>
     </main>
 
-    @script
-    <script>
-        $wire.on('dimensimatic-update-ready', ({ path }) => {
-            if (!window.chrome?.webview || typeof path !== 'string' || path.length === 0) {
-                return;
-            }
-
-            window.chrome.webview.postMessage(JSON.stringify({
-                type: 'dimensimatic-update-ready',
-                path,
-            }));
-        });
-    </script>
-    @endscript
+    @include('livewire.automation.partials.update-handoff')
 </div>

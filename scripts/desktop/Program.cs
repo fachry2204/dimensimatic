@@ -47,10 +47,11 @@ internal static class Program
         private bool recoveringServices;
         private bool shuttingDown;
         private bool closeApproved;
+        private int? updateInstallerProcessId;
 
         public MainWindow(string root)
         {
-            this.root = root; Text = "DimensiMatic v1.1.113"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width = 1440; Height = 900; MinimumSize = new Size(1000, 680); StartPosition = FormStartPosition.CenterScreen;
+            this.root = root; Text = "DimensiMatic v1.1.114"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width = 1440; Height = 900; MinimumSize = new Size(1000, 680); StartPosition = FormStartPosition.CenterScreen;
             defaultWindowIcon = Icon is null ? null : (Icon)Icon.Clone();
             Controls.Add(view); Controls.Add(status); Shown += async (_, _) => await StartAsync();
             serviceMonitor.Tick += async (_, _) => await RecoverServicesAsync();
@@ -100,6 +101,8 @@ internal static class Program
                     }
                     catch (Exception error)
                     {
+                        LogUpdateHandoff("failed: " + error.Message);
+                        view.CoreWebView2.PostWebMessageAsJson(System.Text.Json.JsonSerializer.Serialize(new { type = "dimensimatic-update-failed", message = error.Message }));
                         MessageBox.Show("Installer update gagal dijalankan: " + error.Message, "DimensiMatic", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                 };
@@ -139,7 +142,7 @@ internal static class Program
                 if (!string.IsNullOrEmpty(name) && name.Length <= 80)
                 {
                     systemName = name;
-                    Text = systemName + " v1.1.113";
+                    Text = systemName + " v1.1.114";
                 }
             }
             if (!branding.TryGetProperty("favicon", out var faviconValue)) return;
@@ -238,8 +241,11 @@ internal static class Program
             };
             installer.ArgumentList.Add("--silent-update");
             installer.ArgumentList.Add("--detached");
-            if (Process.Start(installer) is null)
-                throw new InvalidOperationException("Windows gagal memulai installer update.");
+            using var installerProcess = Process.Start(installer)
+                ?? throw new InvalidOperationException("Windows gagal memulai installer update.");
+            updateInstallerProcessId = installerProcess.Id;
+            LogUpdateHandoff("started installer PID " + updateInstallerProcessId);
+            view.CoreWebView2.PostWebMessageAsJson("{\"type\":\"dimensimatic-update-started\"}");
             // An in-app update already represents explicit approval to close;
             // do not interrupt the update flow with the normal close prompt.
             closeApproved = true;
@@ -288,16 +294,20 @@ internal static class Program
             for (var i = 0; i < 80 && (PortOpen(AppPort) || PortOpen(WorkerPort)); i++) Thread.Sleep(100);
         }
 
-        private static void StopChildProcesses()
+        private void LogUpdateHandoff(string message)
+        {
+            try { AppendLogLine(Path.Combine(root, "storage", "logs", "update-handoff.log"), DateTimeOffset.Now.ToString("O") + " " + message); }
+            catch { }
+        }
+
+        private void StopChildProcesses()
         {
             try
             {
                 var currentId = Environment.ProcessId;
                 using var query = new ManagementObjectSearcher($"SELECT ProcessId FROM Win32_Process WHERE ParentProcessId={currentId}");
-                foreach (ManagementObject child in query.Get())
-                {
-                    try { Process.GetProcessById(Convert.ToInt32(child["ProcessId"])).Kill(true); } catch { }
-                }
+                var children = query.Get().Cast<ManagementObject>().Select(child => Convert.ToInt32(child["ProcessId"])).ToArray();
+                ChildProcessShutdown.Stop(children, updateInstallerProcessId);
             }
             catch { }
         }
@@ -496,10 +506,10 @@ internal static class Program
             request.Headers.Add("X-Automation-Nonce", nonce);
             request.Headers.Add("X-Automation-Signature", signature);
             using var response = await client.SendAsync(request);
-            if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Worker tidak sesuai atau belum diperbarui. Pasang ulang DimensiMatic v1.1.113 lalu buka kembali.");
+            if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Worker tidak sesuai atau belum diperbarui. Pasang ulang DimensiMatic v1.1.114 lalu buka kembali.");
             using var document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            if (document.RootElement.GetProperty("data").GetProperty("version").GetString() != "1.1.113")
-                throw new InvalidOperationException("Versi worker berbeda dari aplikasi v1.1.113. Tutup aplikasi dan pasang ulang pembaruan.");
+            if (document.RootElement.GetProperty("data").GetProperty("version").GetString() != "1.1.114")
+                throw new InvalidOperationException("Versi worker berbeda dari aplikasi v1.1.114. Tutup aplikasi dan pasang ulang pembaruan.");
         }
 
         private static async Task WaitPort(int port) { for (var i = 0; i < 90; i++) { if (PortOpen(port)) return; await Task.Delay(500); } throw new InvalidOperationException($"Service port {port} tidak aktif."); }

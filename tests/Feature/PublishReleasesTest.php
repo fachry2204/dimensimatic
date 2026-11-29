@@ -34,6 +34,7 @@ final class PublishReleasesTest extends TestCase
 
     private function fakeWorker($callback = null): void
     {
+        Queue::fake([PublishSoundOnRelease::class]);
         $runtime = Http::response(['data' => ['version' => config('automation.bundled_app_version'), 'capabilities' => ['publish-reconcile']]]);
         if (is_array($callback)) {
             Http::fake(['*/v1/runtime' => $runtime] + $callback);
@@ -87,11 +88,43 @@ final class PublishReleasesTest extends TestCase
             ['release_id' => '22', 'detail_url' => 'https://dimensisuara.id/admin/releases/22', 'title' => 'Track 2', 'primary_artist' => 'Artist'],
         ]]])]);
         Livewire::test(SoundOnReviews::class)->call('fetchDrafts')->assertSee('Track 1')->assertSee('Track 2')->call('toggleAll')
-            ->assertSet('selectedIds', fn ($ids) => count($ids) === 1);
+            ->assertSet('selectedIds', []);
+        Queue::assertPushed(PublishSoundOnRelease::class, 1);
         $this->assertDatabaseCount('publish_releases', 3);
         $this->assertDatabaseHas('publish_releases', ['draft_id' => 'cms-21', 'status' => 'blocked']);
         Http::assertSentCount(1);
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/soundfresh/pending') && $request['options']['release_status'] === 'under_review');
+    }
+
+    public function test_fetched_releases_publish_without_selection_and_repeated_fetch_does_not_duplicate_queue(): void
+    {
+        $this->fakeWorker(['*' => Http::response(['data' => ['items' => [[
+            'release_id' => 'auto-new', 'detail_url' => 'https://dimensisuara.id/admin/releases/auto-new',
+            'title' => 'Publish Without Selection', 'primary_artist' => 'QA Artist',
+        ]]]])]);
+        $page = Livewire::test(SoundOnReviews::class)->call('fetchDrafts')->assertSet('selectedIds', [])
+            ->assertSee('1 rilisan langsung diantrikan')->assertSee('Publish otomatis aktif');
+        $item = PublishRelease::where('cms_release_id', 'auto-new')->firstOrFail();
+        $this->assertSame('queued', $item->status);
+        $page->assertSet('publishBatchIds', [$item->id])->call('fetchDrafts');
+        Queue::assertPushed(PublishSoundOnRelease::class, 1);
+        Livewire::test(SoundOnReviews::class)->assertSet('publishBatchIds', [$item->id]);
+    }
+
+    public function test_collection_keeps_failed_and_completed_releases_out_of_automatic_publish(): void
+    {
+        $failed = $this->draft('auto-failed', ['status' => 'failed', 'error' => 'Periksa hasil Submit terlebih dahulu.']);
+        $done = $this->draft('auto-done', ['status' => 'success', 'soundon_published_at' => now(), 'cms_uploaded_at' => now()]);
+        $this->fakeWorker(['*' => Http::response(['data' => ['items' => [
+            ['release_id' => $failed->cms_release_id, 'detail_url' => $failed->cms_release_url, 'title' => $failed->title, 'primary_artist' => $failed->artist],
+            ['release_id' => $done->cms_release_id, 'detail_url' => $done->cms_release_url, 'title' => $done->title, 'primary_artist' => $done->artist],
+            ['release_id' => 'blank-title', 'detail_url' => 'https://dimensisuara.id/admin/releases/blank-title', 'title' => '', 'primary_artist' => 'QA Artist'],
+        ]]])]);
+        Livewire::test(SoundOnReviews::class)->call('fetchDrafts')->assertSee('0 rilisan langsung diantrikan');
+        Queue::assertNothingPushed();
+        $this->assertSame('failed', $failed->fresh()->status);
+        $this->assertSame('success', $done->fresh()->status);
+        $this->assertDatabaseHas('publish_releases', ['cms_release_id' => 'blank-title', 'status' => 'blocked']);
     }
 
     public function test_cms_refresh_preserves_published_checkpoint_and_retries_only_cms(): void
@@ -139,8 +172,12 @@ final class PublishReleasesTest extends TestCase
         $page = Livewire::test(SoundOnReviews::class)->call('startCollection')->assertSet('collectionStatus', 'queued')->assertSee('Sedang mengambil Under Review CMS');
         $page->call('pollCollection')->assertSet('collectedDrafts', 20)->assertSet('totalDrafts', 53)->assertSet('collectionPage', 1)->assertSee('20 / 53 rilisan');
         $this->assertDatabaseCount('publish_releases', 0);
+        Queue::assertNothingPushed();
         $page->call('pollCollection')->assertSet('collectionStatus', 'completed')->assertSet('collectionId', null)->assertSee('Track 47');
         $this->assertDatabaseHas('publish_releases', ['draft_id' => 'cms-47']);
+        Queue::assertPushed(PublishSoundOnRelease::class, 1);
+        $page->assertSet('selectedIds', [])->call('pollCollection');
+        Queue::assertPushed(PublishSoundOnRelease::class, 1);
     }
 
     public function test_partial_collection_failure_does_not_replace_existing_drafts_and_can_restart(): void

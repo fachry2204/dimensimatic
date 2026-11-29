@@ -1,1 +1,1 @@
-export const WORKER_VERSION = '1.1.113';
+export const WORKER_VERSION = '1.1.114';
