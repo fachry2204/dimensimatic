@@ -22,6 +22,12 @@
             </div>
         </section>
 
+        @if($scanComplete)
+            <x-operation-complete title="Pemeriksaan status rilis selesai" :attention="$scanNotFound + $scanFailed > 0">{{ $scanFinished }} / {{ $scanTotal }} rilisan selesai diperiksa · {{ $scanDetected }} ditemukan · {{ $scanNotFound }} tidak ditemukan · {{ $scanFailed }} gagal atau dihentikan. Hasil terbaru tersedia pada tabel.</x-operation-complete>
+        @endif
+        @if($verificationTotal > 0 && $verificationProgress === 100)
+            <x-operation-complete title="Update UPC dan ISRC selesai" :attention="$verificationFailed > 0">{{ $verificationSucceeded }} berhasil · {{ $verificationFailed }} gagal. Hasil pengiriman ke {{ $cmsName }} sudah diperbarui.</x-operation-complete>
+        @endif
         @if($scanActive)
             <div class="mt-4 rounded-lg border border-indigo-100 bg-indigo-50 px-4 py-3" role="status" aria-live="polite">
                 <p class="text-sm font-semibold text-indigo-700">{{ $scanLabel }}</p>

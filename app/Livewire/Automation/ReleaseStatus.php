@@ -56,6 +56,19 @@ final class ReleaseStatus extends Component
             $this->bulkCheckRequested = in_array($run->status->value, ['queued', 'running'], true);
             if (! request()->has('soundon')) $this->soundOnStatus = 'all';
         }
+        $this->followAutomaticStatusRun();
+    }
+
+    private function followAutomaticStatusRun(): void
+    {
+        $latest = AutomationRun::where('summary_json->purpose', 'soundon_status_check')
+            ->where('summary_json->automatic_run', true)->latest('created_at')->latest('id')->first();
+        if (! $latest || $latest->id === $this->statusRunId) return;
+        $current = $this->statusRunId ? AutomationRun::find($this->statusRunId) : null;
+        if (! $current || $latest->created_at->gt($current->created_at)) {
+            $this->showStatusRun($latest);
+            $this->bulkCheckRequested = in_array($latest->status->value, ['queued', 'running'], true);
+        }
     }
 
     private function showStatusRun(AutomationRun $run): void
@@ -213,6 +226,7 @@ final class ReleaseStatus extends Component
 
     public function pollStatusUpdates(): void
     {
+        $this->followAutomaticStatusRun();
         app(\App\Services\Automation\QueueCmsVerification::class)->dispatchDetected();
         app(\App\Services\Automation\QueueCmsRejection::class)->dispatchDetected();
         $recoveredStatusRuns = $this->recoverAbandonedStatusRuns();
@@ -643,6 +657,10 @@ final class ReleaseStatus extends Component
         $scanJobs = $scanRun ? ReleaseJob::query()->where('automation_run_id', $scanRun->id) : null;
         $scanTotal = $scanRun ? max((int) $scanRun->pending_found, $scanJobs->count()) : 0;
         $scanFinished = $scanJobs ? (clone $scanJobs)->whereIn('soundon_check_status', ['detected', 'not_found', 'failed', 'stopped'])->count() : 0;
+        $scanDetected = $scanJobs ? (clone $scanJobs)->where('soundon_check_status', 'detected')->count() : 0;
+        $scanNotFound = $scanJobs ? (clone $scanJobs)->where('soundon_check_status', 'not_found')->count() : 0;
+        $scanFailed = $scanJobs ? (clone $scanJobs)->whereIn('soundon_check_status', ['failed', 'stopped'])->count() : 0;
+        $scanComplete = $scanRun && $scanRun->status->value === 'completed' && $scanFinished === $scanTotal;
         $scanActive = $scanRun && in_array($scanRun->status->value, ['queued', 'running'], true);
         $scanPhase = $scanActive ? ($scanRun->summary_json['phase'] ?? ($scanRun->status->value === 'queued' ? 'queued' : ($scanTotal > 0 ? 'checking' : 'collecting'))) : 'idle';
         $scanLabel = match ($scanPhase) {
@@ -657,6 +675,7 @@ final class ReleaseStatus extends Component
             'jobs' => $jobs,
             'scanRun' => $scanRun, 'scanActive' => $scanActive, 'scanLabel' => $scanLabel,
             'scanTotal' => $scanTotal, 'scanFinished' => $scanFinished,
+            'scanComplete' => $scanComplete, 'scanDetected' => $scanDetected, 'scanNotFound' => $scanNotFound, 'scanFailed' => $scanFailed,
             'selectableJobIds' => $selectableJobIds,
             'totalJobs' => (clone $metricQuery)->count(),
             'newStatusJobs' => $newStatusQuery->count(),

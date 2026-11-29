@@ -2,13 +2,19 @@
     <x-automation-nav />
 
     <main id="main-content" class="page-shell dashboard-page" tabindex="-1">
+        @if($collectionComplete)
+            <x-operation-complete title="Pengambilan rilisan selesai">{{ $releaseCount }} rilisan pending sudah diambil. Hasil tersedia pada tabel; proses pemeriksaan duplikat atau upload memiliki progres tersendiri.</x-operation-complete>
+        @endif
+        @if($uploadComplete)
+            <x-operation-complete title="Antrean upload Aggregator selesai" :attention="$uploadAttention > 0">{{ $uploadSucceeded }} berhasil dibuatkan draft · {{ $uploadAttention }} perlu diperiksa atau tidak dilanjutkan. Seluruh rilisan dalam antrean ini sudah berhenti diproses.</x-operation-complete>
+        @endif
         @if ($configurationError)
             <div role="alert" class="mb-6 info-banner" style="border-color:#f2d49b;background:#fff9ec;color:#8c5a11">
                 <div><strong>Konfigurasi belum lengkap.</strong> {{ $configurationError }} <a class="font-semibold underline" href="{{ route('automation.sessions') }}">Buka Pengaturan</a></div>
             </div>
         @endif
 
-        @if ($uploadMessage)
+        @if ($uploadMessage && (!$uploadComplete || !str_contains($uploadMessage, 'diantrikan')))
             <div role="status" class="mb-6 info-banner">
                 <div><strong>Upload draft Aggregator.</strong> {{ $uploadMessage }}</div>
             </div>

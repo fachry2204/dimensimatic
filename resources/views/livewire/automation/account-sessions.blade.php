@@ -45,7 +45,7 @@
             <header class="panel-header">
                 <div>
                     <h2 class="panel-title">Otomatis Berjalan</h2>
-                    <p class="panel-copy">Jika aktif, sistem otomatis menjalankan Ambil Rilis dan Cek Status sesuai interval dan jam kerja.</p>
+                    <p class="panel-copy">Jika aktif, sistem otomatis mengambil rilisan pending, memeriksa status Uploading, serta mengambil dan mempublish Under Review lalu menjalankan Upload Release ke CMS sesuai interval dan jam kerja. Rilisan gagal atau duplikat tetap memerlukan pemeriksaan operator.</p>
                 </div>
                 <span class="badge {{ $automaticRunEnabled ? 'badge--success' : 'badge--warning' }}">{{ $automaticRunEnabled ? 'Aktif' : 'Nonaktif' }}</span>
             </header>
@@ -55,7 +55,7 @@
                     Aktifkan otomatis berjalan
                 </label>
                 <div>
-                    <label class="form-label">Interval pengambilan status</label>
+                    <label class="form-label">Interval siklus otomatis</label>
                     <input type="number" min="5" max="1440" wire:model="automaticRunIntervalMinutes" class="form-input">
                     <p class="mt-1 text-xs text-slate-400">Dalam menit. Minimal 5 menit.</p>
                 </div>

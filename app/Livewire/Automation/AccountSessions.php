@@ -214,6 +214,17 @@ final class AccountSessions extends Component
             'end_time' => $data['end'],
         ]);
         $this->message = 'Jadwal otomatis berhasil disimpan.';
+        if ($data['enabled']) {
+            try {
+                $system = app(\App\Services\Automation\LocalSystemManager::class);
+                $system->start();
+                $system->startAutomaticScheduler();
+                $this->message .= ' Pengambilan rilisan, cek status, serta publish dan Upload Release akan berjalan sesuai interval dan jam kerja.';
+            } catch (\Throwable $error) {
+                report($error);
+                $this->message .= ' Layanan otomatis belum berhasil dinyalakan. Periksa Kelola Worker dan log layanan sebelum melanjutkan.';
+            }
+        }
     }
 
     public function clearCredentials(string $platform): void

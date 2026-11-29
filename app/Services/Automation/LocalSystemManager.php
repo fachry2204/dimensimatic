@@ -16,6 +16,19 @@ final class LocalSystemManager
         $this->startWindowsArtisanProcess(['dimensimatic:check-update'], storage_path('app/update-check.pid'), storage_path('logs/update-check.log'), storage_path('logs/update-check-error.log'));
     }
 
+    public function startAutomaticScheduler(): void
+    {
+        if (app()->environment('testing') || PHP_OS_FAMILY !== 'Windows') return;
+        $path = storage_path('app/desktop-scheduler.pid');
+        $pid = is_file($path) ? (int) trim((string) file_get_contents($path)) : 0;
+        if ($pid > 0) {
+            $record = $this->windowsProcessCommandLine($pid);
+            if ($this->ownsWindowsProcess($record) && str_contains($record, 'schedule:work')) return;
+        }
+        $this->startWindowsArtisanProcess(['schedule:work', '--no-interaction'], $path,
+            storage_path('logs/automatic-scheduler.log'), storage_path('logs/automatic-scheduler-error.log'));
+    }
+
     /** A short-lived display snapshot; operational Start/Stop checks always use status(). */
     public function displayStatus(): array
     {

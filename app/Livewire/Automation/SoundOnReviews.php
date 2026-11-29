@@ -22,6 +22,18 @@ final class SoundOnReviews extends Component
     public ?string $message = null;
 
     #[Locked]
+    public array $publishBatchIds = [];
+
+    #[Locked]
+    public array $automaticPublishItemIds = [];
+
+    #[Locked]
+    public ?string $automaticPublishRunId = null;
+
+    #[Locked]
+    public ?string $automaticPublishError = null;
+
+    #[Locked]
     public ?string $collectionId = null;
 
     public string $collectionStatus = 'idle';
@@ -39,6 +51,8 @@ final class SoundOnReviews extends Component
 
     public function mount(): void
     {
+        $this->publishBatchIds = Cache::get('publish-batch:'.auth()->id(), []);
+        $this->refreshAutomaticBatch();
         $this->showDrafts = ! Cache::get('draft-table-hidden:'.auth()->id(), false);
         $this->collectionId = Cache::get('draft-collection:'.auth()->id());
         if ($this->collectionId) {
@@ -77,6 +91,7 @@ final class SoundOnReviews extends Component
 
     public function pollCollection(SessionManager $sessions, PlaywrightClient $worker): void
     {
+        $this->refreshAutomaticBatch();
         $this->pollPublishProgress($worker);
         if (! $this->collectionId) {
             return;
@@ -110,9 +125,17 @@ final class SoundOnReviews extends Component
         Cache::forget('draft-collection:'.auth()->id());
     }
 
-    private function normalize(string $text): string
+    private function refreshAutomaticBatch(): void
     {
-        return mb_strtolower(preg_replace('/\s+/u', ' ', trim($text)));
+        $run = \App\Models\AutomationRun::where('summary_json->automatic_run', true)
+            ->whereNotNull('summary_json->automatic_publish_ids')->latest()->first();
+        if (! $run || $run->id === $this->automaticPublishRunId) return;
+        $this->automaticPublishRunId = $run->id;
+        $this->automaticPublishError = data_get($run->summary_json, 'automatic_publish_error');
+        $this->automaticPublishItemIds = (array) data_get($run->summary_json, 'automatic_publish_item_ids', []);
+        $this->publishBatchIds = array_values(array_unique([
+            ...$this->publishBatchIds, ...(array) data_get($run->summary_json, 'automatic_publish_ids', []),
+        ]));
     }
 
     public function fetchDrafts(SessionManager $sessions, PlaywrightClient $worker): void
@@ -131,38 +154,14 @@ final class SoundOnReviews extends Component
 
     private function storeCmsReleases(array $releases): void
     {
-        $ids = [];
-        $pairs = [];
-        foreach ($releases as $release) {
-            $key = $this->normalize((string) ($release['title'] ?? '')).'|'.$this->normalize((string) ($release['primary_artist'] ?? ''));
-            $pairs[$key] = ($pairs[$key] ?? 0) + 1;
-        }
-        foreach ($releases as $release) {
-            $cmsId = (string) ($release['release_id'] ?? '');
-            if ($cmsId === '' || empty($release['detail_url'])) continue;
-            // Reuse an earlier SoundOn checkpoint when switching to CMS-first collection.
-            $item = PublishRelease::where('cms_release_id', $cmsId)->orderByRaw('soundon_published_at IS NULL')->first()
-                ?? new PublishRelease(['draft_id' => 'cms-'.$cmsId, 'draft_url' => 'https://www.soundon.global/library/list']);
-            $ids[] = $item->id;
-            if (in_array($item->status, ['queued', 'publishing', 'updating_cms', 'success'], true)) continue;
-            $item->fill(['title' => $release['title'], 'artist' => $release['primary_artist'],
-                'cms_release_id' => $cmsId, 'cms_release_url' => $release['detail_url'], 'collected_at' => now()]);
-            $key = $this->normalize($item->title).'|'.$this->normalize($item->artist);
-            if ($pairs[$key] > 1 || trim($item->artist) === '') {
-                $item->status = 'blocked';
-                $item->error = 'Judul dan artis CMS kosong atau memiliki pasangan ganda. Periksa metadata sebelum publish.';
-            } elseif (! $item->exists || in_array($item->status, ['unavailable', 'blocked'], true)) {
-                $item->status = 'draft'; $item->error = null;
-            }
-            // Every refreshed item resolves its SoundOn draft by title + artist.
-            $item->draft_id = 'cms-'.$cmsId;
-            $item->save();
-            $ids[array_key_last($ids)] = $item->id;
-        }
+        $ids = app(\App\Actions\Automation\StoreCmsPublishReleases::class)->handle($releases);
         $this->selectedIds = [];
         Cache::forever('draft-table-snapshot:'.auth()->id(), array_values(array_filter($ids)));
         $this->showDrafts = true;
         Cache::forget('draft-table-hidden:'.auth()->id());
+        $this->collectionStatus = 'completed';
+        $this->collectedDrafts = count(array_filter($ids));
+        $this->totalDrafts = count($releases);
         $this->message = count($releases).' rilisan Under Review CMS berhasil diambil. Pilih rilisan untuk mencari draft Aggregator dan publish.';
     }
 
@@ -185,9 +184,12 @@ final class SoundOnReviews extends Component
 
             return;
         }
+        $hasActiveBatch = PublishRelease::query()->whereIn('id', $this->publishBatchIds)
+            ->whereIn('status', ['queued', 'publishing', 'updating_cms'])->exists();
         $count = 0;
+        $queuedIds = [];
         foreach (array_unique($this->selectedIds) as $id) {
-            $count += DB::transaction(function () use ($id): int {
+            $count += DB::transaction(function () use ($id, &$queuedIds): int {
                 $item = $this->visibleDraftQuery()->lockForUpdate()->find($id);
                 if (! $item || ! in_array($item->status, ['draft', 'failed'], true) || ! $item->cms_release_url) {
                     return 0;
@@ -195,10 +197,16 @@ final class SoundOnReviews extends Component
                 $item->update(['status' => 'queued', 'error' => null, 'progress_attempt' => null, 'progress_percent' => $item->soundon_published_at ? 85 : 1, 'progress_message' => $item->soundon_published_at ? 'Menunggu antrean untuk melanjutkan CMS' : 'Menunggu antrean publish']);
                 PublishSoundOnRelease::dispatch($item->id)->beforeCommit();
 
+                $queuedIds[] = $item->id;
+
                 return 1;
             }, 3);
         }
         $this->selectedIds = [];
+        if ($queuedIds !== []) {
+            $this->publishBatchIds = array_values(array_unique([...($hasActiveBatch ? $this->publishBatchIds : []), ...$queuedIds]));
+        }
+        Cache::put('publish-batch:'.auth()->id(), $this->publishBatchIds, now()->addDays(7));
         $this->message = $count.' rilisan diantrikan. Setelah Aggregator berhasil, status CMS diubah melalui Upload Release.';
     }
 
@@ -222,7 +230,7 @@ final class SoundOnReviews extends Component
         $query = PublishRelease::query();
         $ids = Cache::get('draft-table-snapshot:'.auth()->id());
         if (is_array($ids)) {
-            $query->whereIn('id', $ids);
+            $query->whereIn('id', array_values(array_unique([...$ids, ...$this->automaticPublishItemIds])));
         }
 
         return $query;
@@ -230,6 +238,14 @@ final class SoundOnReviews extends Component
 
     public function render()
     {
-        return view('livewire.automation.soundfresh-reviews', ['items' => $this->showDrafts ? $this->visibleDraftQuery()->latest()->get() : collect()])->layout('components.layouts.app');
+        $batch = PublishRelease::query()->whereIn('id', $this->publishBatchIds)->get();
+        $publishSucceeded = $batch->filter(fn ($item) => $item->status === 'success' && $item->soundon_published_at && $item->cms_uploaded_at)->count();
+        $publishFailed = $batch->where('status', 'failed')->count();
+        $publishComplete = $batch->isNotEmpty() && $batch->count() === count($this->publishBatchIds)
+            && $publishSucceeded + $publishFailed === $batch->count();
+        return view('livewire.automation.soundfresh-reviews', [
+            'items' => $this->showDrafts ? $this->visibleDraftQuery()->latest()->get() : collect(),
+            'publishComplete' => $publishComplete, 'publishSucceeded' => $publishSucceeded, 'publishFailed' => $publishFailed,
+        ])->layout('components.layouts.app');
     }
 }

@@ -50,6 +50,12 @@ final class Dashboard extends Component
 
     public function refreshMonitor(): void
     {
+        $automatic = $this->visibleRunsQuery()->where('summary_json->automatic_run', true)->latest()->first();
+        $current = $this->monitorRunId ? $this->visibleRunsQuery()->find($this->monitorRunId) : null;
+        if ($automatic && (! $current || $automatic->created_at->gt($current->created_at))) {
+            $this->monitorRunId = $automatic->id;
+            $this->selectedReleaseJobs = [];
+        }
         // The collection runs in a queue, outside this Livewire request.
         // Re-render from the database even when the tab was in the background.
         if ($this->monitorRunId && ! $this->visibleRunsQuery()->whereKey($this->monitorRunId)->exists()) {
@@ -553,6 +559,17 @@ final class Dashboard extends Component
             default => $releaseJobs,
         };
 
+        $collectionComplete = $monitorRun && data_get($monitorRun->summary_json, 'collection_pending') === false
+            && ! data_get($monitorRun->summary_json, 'error') && $releaseJobs->count() >= $latestReleaseCount;
+        $uploadIds = (array) data_get($monitorRun?->summary_json, 'selected_release_job_ids', []);
+        $uploadJobs = $releaseJobs->whereIn('id', $uploadIds);
+        $uploadSucceeded = $uploadJobs->filter(fn ($job) => filled($job->soundon_draft_id))->count();
+        $uploadAttention = $uploadJobs->filter(fn ($job) => blank($job->soundon_draft_id)
+            && in_array($job->status->value, ['failed', 'needs_attention', 'manual_auth_required', 'stopped', 'skipped', 'completed'], true))->count();
+        $uploadComplete = $uploadJobs->isNotEmpty() && $uploadJobs->count() === count(array_unique($uploadIds))
+            && ! $uploadJobs->contains(fn ($job) => in_array($job->status->value, ['queued', 'running'], true))
+            && $uploadSucceeded + $uploadAttention === $uploadJobs->count();
+
         $workerOnline = $systemStatus['worker'];
         $activeRunsCount = AutomationRun::query()
             ->whereIn('status', [AutomationRunStatus::Running, AutomationRunStatus::Queued])
@@ -570,6 +587,8 @@ final class Dashboard extends Component
         $totalActiveWorkers = ($activeRunsCount > 0 ? 1 : 0) + ($activeJobsCount > 0 ? 1 : 0) + ($verificationActiveCount > 0 ? 1 : 0) + ($statusCheckActiveCount > 0 ? 1 : 0);
 
         return view('livewire.automation.dashboard', [
+            'collectionComplete' => $collectionComplete,
+            'uploadComplete' => $uploadComplete, 'uploadSucceeded' => $uploadSucceeded, 'uploadAttention' => $uploadAttention,
             'runs' => $this->visibleRunsQuery()->latest()->withCount('releaseJobs')->limit(20)->get(),
             'releaseJobs' => $filteredReleaseJobs,
             'totalReleaseJobsCount' => $releaseJobs->count(),

@@ -43,7 +43,7 @@ final class QueueSoundOnStatusChecks implements ShouldQueue
                 'status' => AutomationRunStatus::Running,
                 'started_at' => now(),
                 'finished_at' => null,
-                'summary_json' => ['purpose' => 'soundon_status_check', 'soundfresh_source' => 'uploading', 'phase' => 'collecting'],
+                'summary_json' => [...($run->summary_json ?? []), 'purpose' => 'soundon_status_check', 'soundfresh_source' => 'uploading', 'phase' => 'collecting'],
             ]);
         } else {
             $run = AutomationRun::query()->create([

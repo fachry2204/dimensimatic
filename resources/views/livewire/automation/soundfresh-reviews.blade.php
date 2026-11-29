@@ -12,7 +12,9 @@
             <div class="workflow-step"><b>4</b><span><strong>Update CMS</strong><small>Konfirmasi Upload Release</small></span></div>
         </div>
         <div wire:loading wire:target="startCollection" class="panel mb-5 p-4" role="status">Menghubungkan ke CMS, menyiapkan seluruh Under Review...</div>
-        @if($collectionStatus !== 'idle')
+        @if($collectionStatus === 'completed')
+            <x-operation-complete title="Pengambilan Under Review selesai">{{ $collectedDrafts }} rilisan tersimpan pada tabel. Pilih rilisan yang akan dipublish.</x-operation-complete>
+        @elseif($collectionStatus !== 'idle')
             <section class="panel mb-5 p-4" role="status" aria-live="polite">
                 <strong>{{ in_array($collectionStatus,['queued','running']) ? 'Sedang mengambil Under Review CMS' : ($collectionStatus === 'failed' ? 'Pengambilan belum lengkap' : 'Pengambilan selesai') }}</strong>
                 <p>{{ $collectedDrafts }} / {{ $totalDrafts !== null ? $totalDrafts : 'total belum tersedia dari CMS' }} rilisan · Halaman {{ max(1,$collectionPage) }}</p>
@@ -22,7 +24,13 @@
                 </div>
             </section>
         @endif
-        @if($message)<div class="panel mb-5 p-4" role="status">{{ \App\Support\SystemBranding::text($message) }}</div>@endif
+        @if($message && (!$publishComplete || !str_contains($message, 'rilisan diantrikan.')))<div class="panel mb-5 p-4" role="status">{{ \App\Support\SystemBranding::text($message) }}</div>@endif
+        @if($publishComplete)
+            <x-operation-complete title="Publish dan Upload Release selesai" :attention="$publishFailed > 0">{{ $publishSucceeded }} berhasil di Aggregator dan terkonfirmasi Uploading di CMS · {{ $publishFailed }} gagal. @if($publishFailed > 0)Buka Detail pada rilisan yang gagal sebelum mencoba kembali.@else Seluruh rilisan dalam antrean ini berhasil diproses.@endif</x-operation-complete>
+        @endif
+        @if($automaticPublishError)
+            <div class="mb-5" role="alert"><x-release-warning reason="Publish otomatis belum selesai." :technical="$automaticPublishError" action="Periksa sesi CMS dan layanan worker, lalu coba kembali setelah penyebabnya diperbaiki." :detail-key="'automatic-publish-error-'.$automaticPublishRunId" /></div>
+        @endif
         <div wire:loading wire:target="startCollection" class="panel p-5">Tabel dikosongkan. Mengambil daftar Under Review baru dari CMS...</div>
         <section wire:loading.remove wire:target="startCollection" class="panel overflow-hidden">
             <div class="flex flex-wrap items-center justify-between gap-3 p-5">
