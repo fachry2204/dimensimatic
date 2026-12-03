@@ -201,7 +201,8 @@ internal static class Program
 
         private void StartAllServices()
         {
-            Start("app", Php(root), ["artisan", "serve", "--host=127.0.0.1", $"--port={AppPort}"], root, automationKey);
+            RunStartupCleanup();
+            Start("app",Php(root), ["artisan", "serve", "--host=127.0.0.1", $"--port={AppPort}"], root, automationKey);
             Start("scheduler", Php(root), ["artisan", "schedule:work", "--no-interaction"], root, automationKey);
             StartQueueWorker("release-automation,default", "release-queue-worker.pid", "release-worker.log", "release-worker-error.log");
             StartQueueWorker("status-checks", "status-queue-worker.pid", "status-worker.log", "status-worker-error.log");
@@ -482,6 +483,29 @@ internal static class Program
         }
 
         private static string QuoteForCmd(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+        // Removes old error screenshots once per app start. Failure only skips cleanup; the app still starts.
+        private void RunStartupCleanup()
+        {
+            try
+            {
+                using var cleanup = new Process
+                {
+                    StartInfo = new ProcessStartInfo(Php(root), "artisan automation:cleanup-error-screenshots --days=14")
+                    {
+                        WorkingDirectory = root,
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                    },
+                };
+                cleanup.Start();
+                if (!cleanup.WaitForExit(20000)) cleanup.Kill(entireProcessTree: true);
+            }
+            catch (Exception error)
+            {
+                Debug.WriteLine("Pembersihan screenshot gagal: " + error.Message);
+            }
+        }
+
         private void Start(string name, string exe, string[] args, string cwd, string key)
         {
             if (ownedServices.TryGetValue(name, out var existing))

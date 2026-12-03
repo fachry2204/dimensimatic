@@ -10,6 +10,7 @@ Artisan::command('dimensimatic:check-update', function (\App\Services\Automation
 })->purpose('Check GitHub updates outside web requests.');
 
 Schedule::command('soundon:cleanup')->hourly()->withoutOverlapping();
+Schedule::command('automation:cleanup-error-screenshots')->hourly()->withoutOverlapping();
 Schedule::command('soundon:session:health')->everyThirtyMinutes()->withoutOverlapping();
 Schedule::command('dimensimatic:auto-run')->everyMinute()->withoutOverlapping();
 if (config('automation.schedule_enabled')) {
