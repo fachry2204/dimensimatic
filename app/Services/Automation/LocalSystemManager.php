@@ -397,8 +397,20 @@ final class LocalSystemManager
                 .' > '.$this->quoteWindowsArgument($outputLog)
                 .' 2> '.$this->quoteWindowsArgument($errorLog),
         );
+        // A launcher can fail transiently while a previous worker is still releasing
+        // its files. `start` failing means no child was created, so one retry is safe.
         $process = new Process(['cmd.exe', '/D', '/S', '/C', $launcher], base_path());
-        $process->setTimeout(15)->mustRun();
+        $process->setTimeout(15);
+        $process->run();
+        if (! $process->isSuccessful()) {
+            usleep(2_000_000);
+            $process = new Process(['cmd.exe', '/D', '/S', '/C', $launcher], base_path());
+            $process->setTimeout(15);
+            $process->run();
+        }
+        if (! $process->isSuccessful()) {
+            throw new \RuntimeException('Worker queue gagal dinyalakan (exit '.$process->getExitCode().'). Launcher: '.$launcher.'. Log: '.$outputLog.' dan '.$errorLog.'. Output: '.trim($process->getOutput().$process->getErrorOutput()));
+        }
     }
 
     private function startWindowsNodeProcess(string $node, string $directory, string $pidFile, string $outputLog, string $errorLog): void

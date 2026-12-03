@@ -41,6 +41,8 @@ Copy-Item (Join-Path $root 'artisan') $stage
 Copy-Item (Join-Path $root 'composer.json') $stage
 Copy-Item (Join-Path $root '.env.install') $stage
 Copy-Item $launcherExe (Join-Path $stage 'Dimensimatic.exe')
+Copy-Item (Join-Path $PSScriptRoot 'uninstall\Uninstall-Dimensimatic.ps1') $stage
+Copy-Item (Join-Path $PSScriptRoot 'uninstall\Uninstall-Dimensimatic.cmd') $stage
 
 $workerStage = Join-Path $stage 'automation-worker'; New-Item $workerStage -ItemType Directory | Out-Null
 foreach ($dir in @('config','node_modules')) { Copy-Item (Join-Path $root "automation-worker\$dir") $workerStage -Recurse -Force }
@@ -80,6 +82,16 @@ if (Test-Path $payload) { Remove-Item $payload -Force }
 if ($LASTEXITCODE -ne 0) { throw 'Installer payload compression failed.' }
 Copy-Item $sevenZip (Join-Path $installer '7z.exe') -Force
 Copy-Item $sevenZipLibrary (Join-Path $installer '7z.dll') -Force
+# The Visual C++ redistributable is not committed (ignored by .gitignore). Fetch the
+# official Microsoft build when missing and refuse anything without a valid Microsoft signature.
+$redistFile = Join-Path $installer 'redist\vc_redist.x64.exe'
+if (!(Test-Path -LiteralPath $redistFile)) {
+    New-Item (Split-Path -Parent $redistFile) -ItemType Directory -Force | Out-Null
+    Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $redistFile -UseBasicParsing
+}
+$redistSignature = Get-AuthenticodeSignature -LiteralPath $redistFile
+if ($redistSignature.Status -ne 'Valid' -or $redistSignature.SignerCertificate.Subject -notlike '*Microsoft Corporation*') { throw 'VC++ redistributable signature tidak valid.' }
+
 dotnet publish (Join-Path $installer 'Dimensimatic.Installer.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o $PublishDirectory
 if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
 Copy-Item (Join-Path $PublishDirectory 'Dimensimatic-Setup.exe') $Output -Force

@@ -9,6 +9,7 @@
     <EmbeddedResource Include="payload.7z" LogicalName="Dimensimatic.payload.7z" />
     <EmbeddedResource Include="7z.exe" LogicalName="Dimensimatic.7z.exe" />
     <EmbeddedResource Include="7z.dll" LogicalName="Dimensimatic.7z.dll" />
+    <EmbeddedResource Include="redist\vc_redist.x64.exe" LogicalName="Dimensimatic.vc_redist.x64.exe" />
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 </Project>
