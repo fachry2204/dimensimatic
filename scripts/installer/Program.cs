@@ -67,7 +67,9 @@ internal static class Program
             try
             {
                 Log("Instalasi dimulai. Mode otomatis: " + silentUpdate);
-                Directory.CreateDirectory(temp); Directory.CreateDirectory(target);
+                Directory.CreateDirectory(temp);
+                try { Directory.CreateDirectory(target); }
+                catch (UnauthorizedAccessException) { throw new InvalidOperationException("Tidak punya izin menulis ke " + target + ". Jalankan DimensiMatic Setup sebagai Administrator."); }
                 status.Text = "Menghentikan DimensiMatic yang sedang berjalan...";
                 Log(status.Text);
                 await StopRunningApplication(target);
@@ -80,6 +82,17 @@ internal static class Program
                 var payload = Path.Combine(temp, "payload.7z"); var sevenZip = Path.Combine(temp, "7z.exe"); var sevenZipLibrary = Path.Combine(temp, "7z.dll");
                 ExtractResource("Dimensimatic.payload.7z", payload); ExtractResource("Dimensimatic.7z.exe", sevenZip); ExtractResource("Dimensimatic.7z.dll", sevenZipLibrary);
                 await Run(sevenZip, $"x -y -o\"{target}\" \"{payload}\"", temp);
+                var legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Dimensimatic");
+                if (isNewInstallation && File.Exists(Path.Combine(legacy, ".env")))
+                {
+                    // Copy (never move) the previous per-user install's data so the new location keeps the same database and keys.
+                    status.Text = "Menyalin data dari instalasi lama...";
+                    Log(status.Text);
+                    await StopRunningApplication(legacy);
+                    foreach (var relative in new[] { ".env", Path.Combine("automation-worker", ".env"), "database", Path.Combine("storage", "app") })
+                        CopyLegacyItem(Path.Combine(legacy, relative), Path.Combine(target, relative));
+                    isNewInstallation = false;
+                }
                 status.Text = "Menyiapkan database dan akun awal...";
                 Log(status.Text);
                 PrepareConfiguration(target, isNewInstallation);
@@ -140,6 +153,21 @@ internal static class Program
                 });
             }
             catch { }
+        }
+
+        private static void CopyLegacyItem(string source, string destination)
+        {
+            if (Directory.Exists(source))
+            {
+                Directory.CreateDirectory(destination);
+                foreach (var file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
+                foreach (var directory in Directory.GetDirectories(source)) CopyLegacyItem(directory, Path.Combine(destination, Path.GetFileName(directory)));
+            }
+            else if (File.Exists(source))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(source, destination, true);
+            }
         }
 
         // PHP and the desktop host need the Visual C++ 2015-2022 x64 runtime. Install the bundled

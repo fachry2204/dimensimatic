@@ -49,6 +49,24 @@ internal static class Program
         private bool closeApproved;
         private int? updateInstallerProcessId;
 
+        // Saves the visible window so the error panel can show what the operator saw.
+        // Files are named by the diagnostic GUID and served only through an authenticated route.
+        private async Task CaptureErrorScreenshot(Guid errorId)
+        {
+            try
+            {
+                var directory = Path.Combine(root, "storage", "app", "error-screenshots");
+                Directory.CreateDirectory(directory);
+                using var image = File.Create(Path.Combine(directory, errorId.ToString("D") + ".png"));
+                await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+            }
+            catch (Exception error)
+            {
+                // A failed capture must not hide the original error; the page still shows the diagnostic code.
+                Debug.WriteLine("Error screenshot gagal: " + error.Message);
+            }
+        }
+
         public MainWindow(string root)
         {
             this.root = root; Text = "DimensiMatic v1.1.114"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width = 1440; Height = 900; MinimumSize = new Size(1000, 680); StartPosition = FormStartPosition.CenterScreen;
@@ -80,7 +98,7 @@ internal static class Program
                 var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(root, "storage", "app", "webview2"));
                 await view.EnsureCoreWebView2Async(environment);
                 view.CoreWebView2.Settings.AreDevToolsEnabled = false;
-                view.CoreWebView2.WebMessageReceived += (_, e) =>
+                view.CoreWebView2.WebMessageReceived += async (_, e) =>
                 {
                     try
                     {
@@ -92,6 +110,14 @@ internal static class Program
                             && brandingType.GetString() == "dimensimatic-branding-updated")
                         {
                             ApplySystemBranding(rootMessage);
+                            return;
+                        }
+                        if (rootMessage.TryGetProperty("type", out var captureType)
+                            && captureType.GetString() == "dimensimatic-capture-error"
+                            && rootMessage.TryGetProperty("diagnosticId", out var diagnosticId)
+                            && Guid.TryParse(diagnosticId.GetString(), out var errorId))
+                        {
+                            await CaptureErrorScreenshot(errorId);
                             return;
                         }
                         if (rootMessage.TryGetProperty("type", out var type)

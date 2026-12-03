@@ -23,6 +23,13 @@
         @if ($operationError)
             <div role="alert" class="mb-6 info-banner" style="border-color:#f4b8bf;background:#fff1f3;color:#a72f3d">
                 <div><strong>Proses tidak dapat dilanjutkan.</strong> {{ $operationError }}</div>
+                @if ($operationDiagnosticId)
+                    <details class="mt-3">
+                        <summary class="cursor-pointer font-semibold">Detail error</summary>
+                        <p class="mt-2 text-sm">Kode pemeriksaan: <code>{{ $operationDiagnosticId }}</code></p>
+                        <img id="operation-error-screenshot" alt="Screenshot error" class="mt-3 max-w-full rounded border" style="display:none" data-src-template="{{ route('automation.error-screenshot', ['diagnosticId' => '__ID__']) }}">
+                    </details>
+                @endif
             </div>
         @endif
 
