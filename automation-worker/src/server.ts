@@ -131,11 +131,10 @@ app.post("/v1/sessions/login", async (req, reply) => {
         return reply
             .code(422)
             .send({ success: false, error: "INVALID_LOGIN_REQUEST" });
-    // Show a real browser for OTP/CAPTCHA on desktop so the operator can
-    // complete the challenge in the same context whose cookies are persisted.
-    // Linux/server deployments remain headless unless explicitly configured.
-    const manualHeadful = process.env.BROWSER_MANUAL_LOGIN_HEADFUL === "true"
-        || (process.env.BROWSER_MANUAL_LOGIN_HEADFUL !== "false" && process.platform !== "linux");
+    // Login runs headless by default so the Dimensi Suara / SoundOn website is
+    // not shown on the desktop. Set BROWSER_MANUAL_LOGIN_HEADFUL=true to show the
+    // window again when an OTP/CAPTCHA has to be completed by hand.
+    const manualHeadful = process.env.BROWSER_MANUAL_LOGIN_HEADFUL === "true";
     const browser = await sessionContext(undefined, { headless: !manualHeadful });
     try {
         const page = await browser.newPage();

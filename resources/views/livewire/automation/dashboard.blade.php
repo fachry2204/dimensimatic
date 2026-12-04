@@ -24,7 +24,8 @@
             <div role="alert" class="mb-6 info-banner" style="border-color:#f4b8bf;background:#fff1f3;color:#a72f3d">
                 <div><strong>Proses tidak dapat dilanjutkan.</strong> {{ $operationError }}</div>
                 @if ($operationDiagnosticId)
-                    <details class="mt-3">
+                    {{-- Polling re-renders this panel every 2s and would close the disclosure; wire:ignore keeps the user's open state and the JS-set screenshot. A new error gets a new key, so its content is rendered fresh. --}}
+                    <details class="mt-3" wire:key="error-{{ $operationDiagnosticId }}" wire:ignore>
                         <summary class="cursor-pointer font-semibold">Detail error</summary>
                         <p class="mt-2 text-sm">Kode pemeriksaan: <code>{{ $operationDiagnosticId }}</code></p>
                         @if ($operationReportUrl)

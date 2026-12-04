@@ -415,8 +415,33 @@ final class LocalSystemManager
             $process->run();
         }
         if (! $process->isSuccessful()) {
-            throw new \RuntimeException('Worker queue gagal dinyalakan (exit '.$process->getExitCode().'). Launcher: '.$launcher.'. Log: '.$outputLog.' dan '.$errorLog.'. Output: '.trim($process->getOutput().$process->getErrorOutput()));
+            // cmd can report a failure after the detached worker already claimed its PID file.
+            if ($this->waitForPidFile($pidFile)) {
+                return;
+            }
+            throw new \RuntimeException('Worker queue gagal dinyalakan (exit '.$process->getExitCode().'). Launcher: '.$launcher.'. Log: '.$outputLog.' dan '.$errorLog.'. Output: '.trim($process->getOutput().$process->getErrorOutput()).'. Isi error log: '.$this->logTail($errorLog));
         }
+    }
+
+    private function waitForPidFile(string $pidFile): bool
+    {
+        for ($i = 0; $i < 10; $i++) {
+            if (is_file($pidFile) && trim((string) file_get_contents($pidFile)) !== '') {
+                return true;
+            }
+            usleep(500_000);
+        }
+
+        return false;
+    }
+
+    private function logTail(string $path, int $lines = 15): string
+    {
+        if (! is_file($path)) {
+            return '(tidak ada)';
+        }
+
+        return implode(' | ', array_slice(file($path, FILE_IGNORE_NEW_LINES) ?: [], -$lines)) ?: '(kosong)';
     }
 
     private function startWindowsNodeProcess(string $node, string $directory, string $pidFile, string $outputLog, string $errorLog): void
