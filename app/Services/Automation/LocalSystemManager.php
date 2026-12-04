@@ -256,11 +256,19 @@ final class LocalSystemManager
         return $this->windowsQueueProcessIds($queue) !== [];
     }
 
+    /** WMIC is optional on current Windows 11 builds, so read the same fields through CIM. */
+    private function windowsProcessRecords(string $filter): string
+    {
+        $script = 'Get-CimInstance Win32_Process -Filter "'.$filter.'" | ForEach-Object { "CommandLine=$($_.CommandLine)"; "ExecutablePath=$($_.ExecutablePath)"; "ProcessId=$($_.ProcessId)"; "" }';
+        $process = new Process(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', $script]);
+        $process->setTimeout(15)->run();
+
+        return $process->getOutput();
+    }
+
     private function windowsProcessCommandLine(int $processId): string
     {
-        return (string) shell_exec(
-            'wmic.exe process where "ProcessId='.$processId.'" get CommandLine,ExecutablePath /value 2>NUL'
-        );
+        return $this->windowsProcessRecords('ProcessId='.$processId);
     }
 
     private function ownsWindowsProcess(string $record): bool
@@ -279,9 +287,7 @@ final class LocalSystemManager
     /** @return list<array{pid: int, record: string}> */
     private function windowsOwnedProcesses(string $name): array
     {
-        $output = (string) shell_exec(
-            'wmic.exe process where "name=\''.$name.'\'" get CommandLine,ExecutablePath,ProcessId /format:list 2>NUL'
-        );
+        $output = $this->windowsProcessRecords("Name='".$name."'");
         $processes = [];
         foreach (preg_split('/\n{2,}/', trim(str_replace("\r", '', $output))) ?: [] as $record) {
             if ($this->ownsWindowsProcess($record) && preg_match('/ProcessId=(\d+)/', $record, $match)) {
