@@ -2,20 +2,16 @@
 
 namespace App\Services\Automation;
 
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Symfony\Component\Process\Process;
 use Throwable;
 
 /** Uploads a redacted collection-failure report to LaporanBUG/ in the private GitHub repository. */
 class ErrorReportPublisher
 {
+    /** Uses the GitHub CLI login already stored on this PC, so no token is kept in .env or the installer. */
     public function publish(string $diagnosticId, string $stage, Throwable $error): bool
     {
-        $token = (string) config('automation.error_report_token');
-        if ($token === '') {
-            return false;
-        }
-
         $report = [
             'diagnostic_id' => $diagnosticId,
             'stage' => $stage,
@@ -29,25 +25,28 @@ class ErrorReportPublisher
         ];
         $report['message'] = $this->redact($report['message']);
 
+        $body = json_encode([
+            'message' => 'Laporan error '.$diagnosticId,
+            'content' => base64_encode(json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)),
+        ], JSON_THROW_ON_ERROR);
+
         try {
-            $response = Http::withToken($token)
-                ->withHeaders(['Accept' => 'application/vnd.github+json'])
-                ->timeout(10)
-                ->put('https://api.github.com/repos/'.config('automation.error_report_repository').'/contents/LaporanBUG/'.$diagnosticId.'.json', [
-                    'message' => 'Laporan error '.$diagnosticId,
-                    'content' => base64_encode(json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)),
-                ]);
+            $process = new Process([
+                (string) config('automation.error_report_gh'), 'api', '--method', 'PUT',
+                'repos/'.config('automation.error_report_repository').'/contents/LaporanBUG/'.$diagnosticId.'.json', '--input', '-',
+            ]);
+            $process->setInput($body)->setTimeout(20)->run();
         } catch (Throwable $uploadError) {
             Log::warning('error_report_upload_failed', ['diagnostic_id' => $diagnosticId, 'message' => $uploadError->getMessage()]);
 
             return false;
         }
 
-        if (! $response->successful()) {
-            Log::warning('error_report_upload_rejected', ['diagnostic_id' => $diagnosticId, 'status' => $response->status()]);
+        if (! $process->isSuccessful()) {
+            Log::warning('error_report_upload_rejected', ['diagnostic_id' => $diagnosticId, 'error' => trim($process->getErrorOutput())]);
         }
 
-        return $response->successful();
+        return $process->isSuccessful();
     }
 
     /** Hides Windows user names, e-mail addresses and secret values before anything leaves the PC. */
