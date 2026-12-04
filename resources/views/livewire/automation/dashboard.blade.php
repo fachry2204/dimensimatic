@@ -27,6 +27,9 @@
                     <details class="mt-3">
                         <summary class="cursor-pointer font-semibold">Detail error</summary>
                         <p class="mt-2 text-sm">Kode pemeriksaan: <code>{{ $operationDiagnosticId }}</code></p>
+                        @if ($operationReportUrl)
+                            <p class="mt-2 text-sm"><a class="underline" href="{{ $operationReportUrl }}" target="_blank" rel="noopener">Kirim laporan ke GitHub</a> (buka di browser, periksa isinya, lalu klik Commit new file)</p>
+                        @endif
                         <img id="operation-error-screenshot" alt="Screenshot error" class="mt-3 max-w-full rounded border" style="display:none" data-src-template="{{ route('automation.error-screenshot', ['diagnosticId' => '__ID__']) }}">
                     </details>
                 @endif

@@ -44,6 +44,8 @@ final class Dashboard extends Component
 
     public ?string $operationDiagnosticId = null;
 
+    public ?string $operationReportUrl = null;
+
     public bool $showWorkerOperationModal = false;
 
     public string $workerOperationTitle = '';
@@ -76,6 +78,7 @@ final class Dashboard extends Component
         $this->configurationError = null;
         $this->operationError = null;
         $this->operationDiagnosticId = null;
+        $this->operationReportUrl = null;
         $this->uploadMessage = null;
         $this->monitorRunId = null;
         $this->selectedReleaseJobs = [];
@@ -125,9 +128,7 @@ final class Dashboard extends Component
             ]);
             $this->operationError = 'Pengambilan gagal saat '.$stage.'. Kode pemeriksaan: '.$diagnosticId.'. Periksa storage/logs/laravel.log dengan kode tersebut.';
             $this->operationDiagnosticId = $diagnosticId;
-            if (app(\App\Services\Automation\ErrorReportPublisher::class)->publish($diagnosticId, $stage, $error)) {
-                $this->operationError .= ' Laporan sudah dikirim ke GitHub (LaporanBUG/'.$diagnosticId.'.json).';
-            }
+            $this->operationReportUrl = app(\App\Services\Automation\ErrorReportPublisher::class)->reportUrl($diagnosticId, $stage, $error);
             // Run after the error renders: the desktop host saves a screenshot under this id, then the image is shown.
             $this->js('window.chrome?.webview?.postMessage('.json_encode(['type' => 'dimensimatic-capture-error', 'diagnosticId' => $diagnosticId], JSON_THROW_ON_ERROR).');
                 setTimeout(() => { const image = document.getElementById("operation-error-screenshot"); if (!image) return; image.onload = () => { image.style.display = ""; }; image.src = image.dataset.srcTemplate.replace("__ID__", '.json_encode($diagnosticId, JSON_THROW_ON_ERROR).') + "?t=" + Date.now(); }, 1500);');

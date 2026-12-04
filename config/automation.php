@@ -7,8 +7,6 @@ return [
     // Build metadata must not be overridden by a stale .env retained during upgrades.
     'bundled_app_version' => '1.1.116',
     'update_repository' => env('DIMENSIMATIC_UPDATE_REPOSITORY') ?: 'fachry2204/dimensimatic',
-    // Reports use the GitHub CLI login already on this PC (`gh auth login`); no token is stored by the app.
-    'error_report_gh' => env('DIMENSIMATIC_GH_BINARY', 'gh'),
     'error_report_repository' => env('DIMENSIMATIC_ERROR_REPORT_REPOSITORY') ?: 'fachry2204/dimensimatic',
     'worker_url' => env('PLAYWRIGHT_SERVICE_URL', 'http://127.0.0.1:3112'),
     'local_server_url' => env('APP_URL', 'http://127.0.0.1:8012'),

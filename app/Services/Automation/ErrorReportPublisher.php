@@ -2,51 +2,42 @@
 
 namespace App\Services\Automation;
 
-use Illuminate\Support\Facades\Log;
-use Symfony\Component\Process\Process;
 use Throwable;
 
-/** Uploads a redacted collection-failure report to LaporanBUG/ in the private GitHub repository. */
+/**
+ * Builds a link that opens GitHub's "new file" page in the browser with a redacted report prefilled.
+ * Nothing is uploaded automatically: the operator reviews the text and commits it with their own GitHub login.
+ */
 class ErrorReportPublisher
 {
-    /** Uses the GitHub CLI login already stored on this PC, so no token is kept in .env or the installer. */
-    public function publish(string $diagnosticId, string $stage, Throwable $error): bool
+    public function reportUrl(string $diagnosticId, string $stage, Throwable $error): string
     {
-        $report = [
-            'diagnostic_id' => $diagnosticId,
-            'stage' => $stage,
-            'app_version' => (string) config('automation.app_version'),
-            'os' => PHP_OS_FAMILY.' '.php_uname('r'),
-            'exception' => $error::class,
-            'message' => $error->getMessage(),
-            'trace' => $this->redact(mb_substr($error->getTraceAsString(), 0, 6000)),
-            'log_tail' => $this->redact(implode("\n", $this->logTail(150))),
-            'created_at' => now()->toIso8601String(),
-        ];
-        $report['message'] = $this->redact($report['message']);
+        $body = implode("\n", [
+            '# Laporan error '.$diagnosticId,
+            '',
+            '- Tahap: '.$stage,
+            '- Versi aplikasi: '.config('automation.app_version'),
+            '- Sistem: '.PHP_OS_FAMILY.' '.php_uname('r'),
+            '- Waktu: '.now()->toIso8601String(),
+            '- Exception: '.$error::class,
+            '- Pesan: '.$error->getMessage(),
+            '',
+            '## Stack trace',
+            '```',
+            mb_substr($error->getTraceAsString(), 0, 1500),
+            '```',
+            '',
+            '## Log terakhir',
+            '```',
+            implode("\n", array_slice($this->logTail(), -40)),
+            '```',
+        ]);
 
-        $body = json_encode([
-            'message' => 'Laporan error '.$diagnosticId,
-            'content' => base64_encode(json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)),
-        ], JSON_THROW_ON_ERROR);
+        // Short enough for a browser URL; the redaction is applied to the whole text first.
+        $body = $this->redact(mb_substr($body, 0, 4000));
 
-        try {
-            $process = new Process([
-                (string) config('automation.error_report_gh'), 'api', '--method', 'PUT',
-                'repos/'.config('automation.error_report_repository').'/contents/LaporanBUG/'.$diagnosticId.'.json', '--input', '-',
-            ]);
-            $process->setInput($body)->setTimeout(20)->run();
-        } catch (Throwable $uploadError) {
-            Log::warning('error_report_upload_failed', ['diagnostic_id' => $diagnosticId, 'message' => $uploadError->getMessage()]);
-
-            return false;
-        }
-
-        if (! $process->isSuccessful()) {
-            Log::warning('error_report_upload_rejected', ['diagnostic_id' => $diagnosticId, 'error' => trim($process->getErrorOutput())]);
-        }
-
-        return $process->isSuccessful();
+        return 'https://github.com/'.config('automation.error_report_repository').'/new/main?filename='
+            .rawurlencode('LaporanBUG/'.$diagnosticId.'.md').'&value='.rawurlencode($body);
     }
 
     /** Hides Windows user names, e-mail addresses and secret values before anything leaves the PC. */
@@ -61,13 +52,13 @@ class ErrorReportPublisher
     }
 
     /** @return list<string> */
-    private function logTail(int $lines): array
+    private function logTail(): array
     {
         $path = storage_path('logs/laravel.log');
         if (! is_file($path)) {
             return [];
         }
 
-        return array_slice(file($path, FILE_IGNORE_NEW_LINES) ?: [], -$lines);
+        return file($path, FILE_IGNORE_NEW_LINES) ?: [];
     }
 }
