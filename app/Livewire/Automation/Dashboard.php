@@ -125,6 +125,9 @@ final class Dashboard extends Component
             ]);
             $this->operationError = 'Pengambilan gagal saat '.$stage.'. Kode pemeriksaan: '.$diagnosticId.'. Periksa storage/logs/laravel.log dengan kode tersebut.';
             $this->operationDiagnosticId = $diagnosticId;
+            if (app(\App\Services\Automation\ErrorReportPublisher::class)->publish($diagnosticId, $stage, $error)) {
+                $this->operationError .= ' Laporan sudah dikirim ke GitHub (LaporanBUG/'.$diagnosticId.'.json).';
+            }
             // Run after the error renders: the desktop host saves a screenshot under this id, then the image is shown.
             $this->js('window.chrome?.webview?.postMessage('.json_encode(['type' => 'dimensimatic-capture-error', 'diagnosticId' => $diagnosticId], JSON_THROW_ON_ERROR).');
                 setTimeout(() => { const image = document.getElementById("operation-error-screenshot"); if (!image) return; image.onload = () => { image.style.display = ""; }; image.src = image.dataset.srcTemplate.replace("__ID__", '.json_encode($diagnosticId, JSON_THROW_ON_ERROR).') + "?t=" + Date.now(); }, 1500);');
