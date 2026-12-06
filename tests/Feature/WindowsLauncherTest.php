@@ -118,4 +118,14 @@ class WindowsLauncherTest extends TestCase
             fclose($holder);
         }
     }
+
+    public function test_worker_liveness_uses_tasklist_without_powershell_or_wmic(): void
+    {
+        if (PHP_OS_FAMILY !== 'Windows') $this->markTestSkipped('Windows launcher');
+        $method = new \ReflectionMethod(LocalSystemManager::class, 'windowsPidIsOurs');
+        $manager = app(LocalSystemManager::class);
+        $this->assertTrue($method->invoke($manager, getmypid(), 'php.exe'));
+        $this->assertFalse($method->invoke($manager, 99999999, 'php.exe'));
+        $this->assertFalse($method->invoke($manager, getmypid(), 'node.exe'));
+    }
 }

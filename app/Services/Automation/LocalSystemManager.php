@@ -21,10 +21,7 @@ final class LocalSystemManager
         if (app()->environment('testing') || PHP_OS_FAMILY !== 'Windows') return;
         $path = storage_path('app/desktop-scheduler.pid');
         $pid = is_file($path) ? (int) trim((string) file_get_contents($path)) : 0;
-        if ($pid > 0) {
-            $record = $this->windowsProcessCommandLine($pid);
-            if ($this->ownsWindowsProcess($record) && str_contains($record, 'schedule:work')) return;
-        }
+        if ($pid > 0 && $this->windowsPidIsOurs($pid, 'php.exe', true, 'schedule:work')) return;
         $this->startWindowsArtisanProcess(['schedule:work', '--no-interaction'], $path,
             storage_path('logs/automatic-scheduler.log'), storage_path('logs/automatic-scheduler-error.log'));
     }
@@ -47,16 +44,11 @@ final class LocalSystemManager
     /** @return array{server: bool, worker: bool, release_workers: int, status_workers: int, cms_workers: int, queues_online: bool, worker_slots: int, browser_slots: int} */
     public function status(): array
     {
-        // A single process inventory replaces three WMIC launches per refresh.
-        $processes = !app()->environment('testing') && PHP_OS_FAMILY === 'Windows'
-            ? $this->windowsOwnedProcesses('php.exe') : [];
-        $count = fn (string $queue): int => count(array_filter($processes,
-            fn (array $process): bool => str_contains($process['record'], 'queue:work')
-                && !str_contains($process['record'], '--queue-runner')
-                && preg_match('/--queue='.preg_quote($queue, '/').'(?:,|[\s"]|$)/', $process['record']) === 1));
-        $releaseWorkers = $count('release-automation');
-        $statusWorkers = $count('status-checks');
-        $cmsWorkers = $count('cms-verification');
+        // PID files plus tasklist.exe: WMIC no longer exists on Windows 11 and PowerShell
+        // can fail to start, so neither may decide whether a queue worker is online.
+        $releaseWorkers = $this->queueWorkerCount('release-automation');
+        $statusWorkers = $this->queueWorkerCount('status-checks');
+        $cmsWorkers = $this->queueWorkerCount('cms-verification');
 
         return [
             'server' => $this->serverIsOnline(),
@@ -111,14 +103,24 @@ final class LocalSystemManager
         if (is_file($pidFile)) {
             $pid = (int) trim((string) file_get_contents($pidFile));
             if ($pid > 0 && PHP_OS_FAMILY === 'Windows') {
-                $commandLine = $this->windowsProcessCommandLine($pid);
-                if ($this->ownsWindowsProcess($commandLine)) {
+                if ($this->windowsPidIsOurs($pid, 'php.exe', true)) {
                     $kill = new Process(['taskkill.exe', '/PID', (string) $pid, '/T', '/F']);
                     $kill->setTimeout(5)->run();
                     $stopped = true;
                 }
             }
             @unlink($pidFile);
+        }
+        // The desktop host starts the browser worker itself and records its node.exe PID separately.
+        $desktopPidFile = storage_path('app/automation-worker-desktop.pid');
+        if (PHP_OS_FAMILY === 'Windows' && is_file($desktopPidFile)) {
+            $desktopPid = (int) trim((string) file_get_contents($desktopPidFile));
+            if ($this->windowsPidIsOurs($desktopPid, 'node.exe')) {
+                $kill = new Process(['taskkill.exe', '/PID', (string) $desktopPid, '/T', '/F']);
+                $kill->setTimeout(5)->run();
+                $stopped = true;
+            }
+            @unlink($desktopPidFile);
         }
 
         // A worker can outlive its PID file after a desktop restart. Stop any
@@ -166,7 +168,7 @@ final class LocalSystemManager
             $pidFile = $this->queueWorkerPidFile((string) $queue);
             if (is_file($pidFile)) {
                 $pid = (int) trim((string) file_get_contents($pidFile));
-                if ($pid > 0 && $this->ownsWindowsProcess($this->windowsProcessCommandLine($pid))) {
+                if ($pid > 0 && $this->windowsPidIsOurs($pid, 'php.exe', true)) {
                     // The recorded PID supervises a child Artisan process.
                     // Stop its tree so the old child cannot retain the queue.
                     $kill = new Process(['taskkill.exe', '/PID', (string) $pid, '/T', '/F']);
@@ -239,12 +241,42 @@ final class LocalSystemManager
             return 0;
         }
 
-        $alive = $this->ownsWindowsProcess($this->windowsProcessCommandLine($pid));
+        $alive = $this->windowsPidIsOurs($pid, 'php.exe');
         if (! $alive) {
             @unlink($pidFile);
         }
 
         return $alive ? 1 : 0;
+    }
+
+    /** @return list<int> PIDs of running processes with this image name. Needs only tasklist.exe, present on every Windows. */
+    private function windowsLivePids(string $image): array
+    {
+        $process = new Process(['tasklist.exe', '/FI', 'IMAGENAME eq '.$image, '/FO', 'CSV', '/NH']);
+        $process->setTimeout(10)->run();
+        preg_match_all('/^"[^"]+","(\d+)"/m', $process->getOutput(), $matches);
+
+        return array_map('intval', $matches[1]);
+    }
+
+    /**
+     * Whether a PID file's process is alive. Liveness comes from tasklist; the command line
+     * (WMIC/PowerShell, optional) only guards against a recycled PID when killing or restarting.
+     */
+    private function windowsPidIsOurs(int $pid, string $image, bool $verifyCommandLine = false, string $mustContain = ''): bool
+    {
+        if ($pid < 1 || ! in_array($pid, $this->windowsLivePids($image), true)) {
+            return false;
+        }
+        if (! $verifyCommandLine) {
+            return true;
+        }
+        $record = $this->windowsProcessCommandLine($pid);
+        if (! str_contains($record, 'ProcessId=')) {
+            return true; // The command line is unreadable on this PC; trust the PID file.
+        }
+
+        return $this->ownsWindowsProcess($record) && ($mustContain === '' || str_contains($record, $mustContain));
     }
 
     private function windowsQueueProcessExists(string $queue): bool
@@ -259,9 +291,19 @@ final class LocalSystemManager
     /** WMIC is optional on current Windows 11 builds, so read the same fields through CIM. */
     private function windowsProcessRecords(string $filter): string
     {
+        $cache = Cache::store('file');
+        // PowerShell fails to start on some PCs (error 8009001d); do not retry it on every poll.
+        if ($cache->get('windows-process-inventory-unavailable')) {
+            return '';
+        }
         $script = 'Get-CimInstance Win32_Process -Filter "'.$filter.'" | ForEach-Object { "CommandLine=$($_.CommandLine)"; "ExecutablePath=$($_.ExecutablePath)"; "ProcessId=$($_.ProcessId)"; "" }';
         $process = new Process(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', $script]);
         $process->setTimeout(15)->run();
+        if (! $process->isSuccessful()) {
+            $cache->put('windows-process-inventory-unavailable', true, 600);
+
+            return '';
+        }
 
         return $process->getOutput();
     }
@@ -395,6 +437,10 @@ final class LocalSystemManager
     /** @param array<int, string> $wrapperArguments */
     private function startDetachedWindowsProcess(array $wrapperArguments, string $pidFile, string $outputLog, string $errorLog): void
     {
+        if ($this->startDirectWindowsProcess($wrapperArguments, $pidFile, $outputLog, $errorLog)) {
+            return;
+        }
+
         // The cmd launcher exited 1 on some Windows PCs before it created the worker's
         // error log, so the worker never started and nothing explained why. PowerShell's
         // Start-Process starts the detached worker directly, creates both logs itself,
@@ -424,6 +470,44 @@ final class LocalSystemManager
             }
             throw new \RuntimeException('Worker queue gagal dinyalakan (exit '.$process->getExitCode().'). Log: '.$outputLog.' dan '.$errorLog.'. Output: '.trim($process->getOutput().$process->getErrorOutput()).'. Isi error log: '.$this->logTail($errorLog));
         }
+    }
+
+    /**
+     * Starts php.exe directly, with no cmd or PowerShell: on some Windows 11 PCs cmd exits 1 and
+     * PowerShell fails with 8009001d (reports 62e2c3b0, 01ec31a8, 4810b003). The child outlives this request.
+     * Returns false only when the process could not be created at all, so a shell launcher can be tried.
+     *
+     * @param array<int, string> $wrapperArguments
+     */
+    private function startDirectWindowsProcess(array $wrapperArguments, string $pidFile, string $outputLog, string $errorLog): bool
+    {
+        $handle = @proc_open(
+            array_merge([PHP_BINARY], $wrapperArguments),
+            [0 => ['file', 'NUL', 'r'], 1 => ['file', $outputLog, 'a'], 2 => ['file', $errorLog, 'a']],
+            $pipes,
+            base_path(),
+            null,
+            ['bypass_shell' => true, 'create_process_group' => true],
+        );
+        if (! is_resource($handle)) {
+            return false;
+        }
+        // Never proc_close() here: it would wait for the worker to exit.
+        for ($i = 0; $i < 10; $i++) {
+            if (is_file($pidFile) && trim((string) file_get_contents($pidFile)) !== '') {
+                return true;
+            }
+            $state = proc_get_status($handle);
+            if (! $state['running']) {
+                if ($state['exitcode'] === 0) {
+                    return true; // The runner found the queue already owned by a live worker.
+                }
+                throw new \RuntimeException('Worker gagal dinyalakan (exit '.$state['exitcode'].'). Log: '.$outputLog.' dan '.$errorLog.'. Isi error log: '.$this->logTail($errorLog));
+            }
+            usleep(500_000);
+        }
+
+        return true;
     }
 
     private function psString(string $value): string
