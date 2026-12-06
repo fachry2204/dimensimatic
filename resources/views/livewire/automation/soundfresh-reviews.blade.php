@@ -65,7 +65,7 @@
                         </div>
                     </div>
                     @if($item->progress_attempt)<p class="mt-1 text-xs text-slate-500">Worker: {{ $item->worker_version ? 'v'.$item->worker_version : 'belum tercatat pada percobaan ini' }}</p>@endif
-                    @if($item->error)<details class="publish-error"><summary>Alasan gagal / perlu diperiksa:</summary><p>{{ \App\Support\SystemBranding::text($item->error) }}</p></details>@endif</td>
+                    @if($item->error)<details class="publish-error" wire:key="publish-error-{{ $item->id }}-{{ md5($item->error) }}" wire:ignore><summary>Alasan gagal / perlu diperiksa:</summary><p>{{ \App\Support\SystemBranding::text($item->error) }}</p></details>@endif</td>
                 </tr>
             @empty<tr><td colspan="5">{{ !$showDrafts ? 'Tabel telah dikosongkan. Daftar baru akan tampil setelah pengambilan seluruh Under Review selesai.' : 'Tekan Ambil & Publish Under Review untuk mengambil data dan langsung mempublish rilisan yang memenuhi syarat.' }}</td></tr>@endforelse
             </tbody></table></div>
