@@ -104,7 +104,7 @@ final class LocalSystemManager
         throw new RuntimeException('Belum merespons setelah 60 detik: '.implode(', ', $down).'. app-service-error: '.$this->logTail($logs.'app-service-error.log', 5)
             .' || automation-worker-error: '.$this->logTail($logs.'automation-worker-error.log', 5)
             .' || launcher-worker-error: '.$this->logTail($logs.'launcher-worker-error.log', 5)
-            .' || launcher-release-queue-worker-error: '.$this->logTail($logs.'launcher-release-queue-worker-error.log', 5));
+            .' || antrean: '.$this->queueDiagnostics());
     }
 
     /** Stop only the local browser worker process; the web server stays online. */
@@ -248,22 +248,54 @@ final class LocalSystemManager
         }
 
         $pidFile = $this->queueWorkerPidFile($queue);
+        // A runner that finds the ownership lock taken exits silently without a PID file, so a held
+        // lock means a live owner even when the PID file is missing or stale.
         if (! is_file($pidFile)) {
-            return $this->windowsQueueProcessExists($queue) ? 1 : 0;
+            return $this->queueLockHeld($pidFile) || $this->windowsQueueProcessExists($queue) ? 1 : 0;
         }
         $pid = (int) trim((string) file_get_contents($pidFile));
-        if ($pid < 1) {
+        $alive = $pid > 0 && $this->windowsPidIsOurs($pid, 'php.exe');
+        if (! $alive && ! $this->queueLockHeld($pidFile)) {
             @unlink($pidFile);
 
             return 0;
         }
 
-        $alive = $this->windowsPidIsOurs($pid, 'php.exe');
-        if (! $alive) {
-            @unlink($pidFile);
+        return 1;
+    }
+
+    private function queueLockHeld(string $pidFile): bool
+    {
+        $handle = @fopen($pidFile.'.lock', 'c');
+        if ($handle === false) {
+            return false;
+        }
+        $free = flock($handle, LOCK_EX | LOCK_NB);
+        if ($free) {
+            flock($handle, LOCK_UN);
+        }
+        fclose($handle);
+
+        return ! $free;
+    }
+
+    /** One line per queue for the failure message: PID file, lock and the newest worker log tails. */
+    private function queueDiagnostics(): string
+    {
+        $parts = [];
+        foreach (['release-automation', 'status-checks', 'cms-verification'] as $queue) {
+            $pidFile = $this->queueWorkerPidFile($queue);
+            $logs = is_file($pidFile.'.logs.json') ? (array) json_decode((string) file_get_contents($pidFile.'.logs.json'), true) : [];
+            $tails = [];
+            foreach (['stderr', 'stdout'] as $key) {
+                $path = (string) ($logs[$key] ?? '');
+                $tails[] = $key.': '.($path === '' ? '(tidak ada)' : $this->logTail(str_contains($path, DIRECTORY_SEPARATOR) || str_contains($path, '/') ? $path : storage_path('logs/'.$path), 4));
+            }
+            $parts[] = $queue.' [pid='.(is_file($pidFile) ? trim((string) file_get_contents($pidFile)) : 'tidak ada')
+                .', lock='.($this->queueLockHeld($pidFile) ? 'dipegang' : 'bebas').', '.implode('; ', $tails).']';
         }
 
-        return $alive ? 1 : 0;
+        return implode(' || ', $parts);
     }
 
     /** @return list<int> PIDs of running processes with this image name. Needs only tasklist.exe, present on every Windows. */
