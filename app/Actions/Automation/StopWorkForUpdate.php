@@ -30,7 +30,7 @@ class StopWorkForUpdate
                 ReleaseJob::whereIn('soundon_check_status', ['queued', 'checking'])->update(['soundon_check_status' => 'stopped', 'soundon_check_error' => 'Dihentikan untuk update sistem.', 'soundon_check_finished_at' => now()]);
                 ReleaseJob::whereIn('soundfresh_verify_status', ['sending', 'rejecting'])->update(['soundfresh_verify_status' => 'failed', 'soundfresh_verify_error' => 'Dihentikan untuk update sistem.']);
                 PublishRelease::whereIn('status', ['queued', 'publishing', 'updating_cms'])->update(['status' => 'failed', 'error' => 'Dihentikan untuk update sistem. Periksa hasil di Aggregator sebelum melanjutkan.', 'progress_message' => 'Dihentikan untuk update']);
-                DB::table('jobs')->whereIn('queue', ['release-automation', 'status-checks', 'cms-verification', 'default'])->delete();
+                DB::table('jobs')->whereIn('queue', ['release-automation', 'status-checks', 'cms-verification', 'identifier-updates', 'default'])->delete();
             });
         });
     }

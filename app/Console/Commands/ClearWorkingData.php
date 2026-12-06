@@ -33,7 +33,7 @@ class ClearWorkingData extends Command
                 }
             }
             if (Schema::hasTable('jobs')) {
-                DB::table('jobs')->whereIn('queue', ['release-automation', 'cms-verification', 'status-checks', 'default'])->delete();
+                DB::table('jobs')->whereIn('queue', ['release-automation', 'cms-verification', 'identifier-updates', 'status-checks', 'default'])->delete();
             }
         });
         $this->info('Data kerja dikosongkan.');

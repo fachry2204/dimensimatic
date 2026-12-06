@@ -168,6 +168,10 @@ final class LocalSystemManager
         if ($this->queueWorkerCount('cms-verification') === 0) {
             $this->startQueueWorker('cms-verification', 'cms-worker.log', 'cms-worker-error.log');
         }
+        // Own worker so UPC/ISRC updates never wait behind a long SoundOn Submit; not required for "online".
+        if ($this->queueWorkerCount('identifier-updates') === 0) {
+            $this->startQueueWorker('identifier-updates', 'identifier-worker.log', 'identifier-worker-error.log');
+        }
         if ($this->queueWorkerCount('status-checks') === 0) {
             $this->startQueueWorker('status-checks', 'status-worker.log', 'status-worker-error.log');
         }
@@ -181,7 +185,7 @@ final class LocalSystemManager
             return;
         }
 
-        foreach ($queues ?? ['release-automation', 'status-checks', 'cms-verification'] as $queue) {
+        foreach ($queues ?? ['release-automation', 'status-checks', 'cms-verification', 'identifier-updates'] as $queue) {
             $pidFile = $this->queueWorkerPidFile((string) $queue);
             if (is_file($pidFile)) {
                 $pid = (int) trim((string) file_get_contents($pidFile));
@@ -283,7 +287,7 @@ final class LocalSystemManager
     private function queueDiagnostics(): string
     {
         $parts = [];
-        foreach (['release-automation', 'status-checks', 'cms-verification'] as $queue) {
+        foreach (['release-automation', 'status-checks', 'cms-verification', 'identifier-updates'] as $queue) {
             $pidFile = $this->queueWorkerPidFile($queue);
             $logs = is_file($pidFile.'.logs.json') ? (array) json_decode((string) file_get_contents($pidFile.'.logs.json'), true) : [];
             $tails = [];
@@ -417,7 +421,7 @@ final class LocalSystemManager
 
     private function queueWorkerPidFile(string $queue): string
     {
-        return storage_path('app/'.match ($queue) { 'release-automation' => 'release-queue-worker.pid', 'cms-verification' => 'cms-queue-worker.pid', default => 'status-queue-worker.pid' });
+        return storage_path('app/'.match ($queue) { 'release-automation' => 'release-queue-worker.pid', 'cms-verification' => 'cms-queue-worker.pid', 'identifier-updates' => 'identifier-queue-worker.pid', default => 'status-queue-worker.pid' });
     }
 
     private function startWorker(): void

@@ -56,7 +56,7 @@ final class RunAutomaticAutomation extends Command
         $activeRunExists = AutomationRun::query()
             ->whereIn('status', [AutomationRunStatus::Queued, AutomationRunStatus::Running, AutomationRunStatus::Paused])
             ->exists();
-        $queuedJobsExist = DB::table('jobs')->whereIn('queue', ['release-automation', 'status-checks', 'cms-verification'])->exists();
+        $queuedJobsExist = DB::table('jobs')->whereIn('queue', ['release-automation', 'status-checks', 'cms-verification', 'identifier-updates'])->exists();
         $publishActive = PublishRelease::whereIn('status', ['queued', 'publishing', 'updating_cms'])->exists();
         $cmsActive = ReleaseJob::whereIn('soundfresh_verify_status', ['sending', 'rejecting'])->exists();
         if ($activeRunExists || $queuedJobsExist || $publishActive || $cmsActive) {

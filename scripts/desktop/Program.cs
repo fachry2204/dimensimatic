@@ -69,7 +69,7 @@ internal static class Program
 
         public MainWindow(string root)
         {
-            this.root = root; Text = "DimensiMatic v1.1.122"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width = 1440; Height = 900; MinimumSize = new Size(1000, 680); StartPosition = FormStartPosition.CenterScreen;
+            this.root = root; Text = "DimensiMatic v1.1.123"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width = 1440; Height = 900; MinimumSize = new Size(1000, 680); StartPosition = FormStartPosition.CenterScreen;
             defaultWindowIcon = Icon is null ? null : (Icon)Icon.Clone();
             Controls.Add(view); Controls.Add(status); Shown += async (_, _) => await StartAsync();
             serviceMonitor.Tick += async (_, _) => await RecoverServicesAsync();
@@ -168,7 +168,7 @@ internal static class Program
                 if (!string.IsNullOrEmpty(name) && name.Length <= 80)
                 {
                     systemName = name;
-                    Text = systemName + " v1.1.122";
+                    Text = systemName + " v1.1.123";
                 }
             }
             if (!branding.TryGetProperty("favicon", out var faviconValue)) return;
@@ -207,6 +207,7 @@ internal static class Program
             StartQueueWorker("release-automation,default", "release-queue-worker.pid");
             StartQueueWorker("status-checks", "status-queue-worker.pid");
             StartQueueWorker("cms-verification", "cms-queue-worker.pid");
+            StartQueueWorker("identifier-updates", "identifier-queue-worker.pid");
             Start("worker", Node(root), ["--env-file=.env", "dist/server.js"], Path.Combine(root, "automation-worker"), automationKey);
         }
 
@@ -375,8 +376,8 @@ internal static class Program
         }
 
         private static readonly string[] WorkerPidFiles = [
-            "desktop-app.pid", "desktop-scheduler.pid", "desktop-release-queue-worker.pid", "desktop-status-queue-worker.pid", "desktop-cms-queue-worker.pid", "automation-worker-desktop.pid",
-            "automation-worker.pid", "release-queue-worker.pid", "status-queue-worker.pid", "cms-queue-worker.pid", "laravel-server.pid",
+            "desktop-app.pid", "desktop-scheduler.pid", "desktop-release-queue-worker.pid", "desktop-status-queue-worker.pid", "desktop-cms-queue-worker.pid", "desktop-identifier-queue-worker.pid", "automation-worker-desktop.pid",
+            "automation-worker.pid", "release-queue-worker.pid", "status-queue-worker.pid", "cms-queue-worker.pid", "identifier-queue-worker.pid", "laravel-server.pid",
         ];
 
         private void KillBundledProcessTree(int processId)
@@ -539,10 +540,10 @@ internal static class Program
             request.Headers.Add("X-Automation-Nonce", nonce);
             request.Headers.Add("X-Automation-Signature", signature);
             using var response = await client.SendAsync(request);
-            if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Worker tidak sesuai atau belum diperbarui. Pasang ulang DimensiMatic v1.1.122 lalu buka kembali.");
+            if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Worker tidak sesuai atau belum diperbarui. Pasang ulang DimensiMatic v1.1.123 lalu buka kembali.");
             using var document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            if (document.RootElement.GetProperty("data").GetProperty("version").GetString() != "1.1.122")
-                throw new InvalidOperationException("Versi worker berbeda dari aplikasi v1.1.122. Tutup aplikasi dan pasang ulang pembaruan.");
+            if (document.RootElement.GetProperty("data").GetProperty("version").GetString() != "1.1.123")
+                throw new InvalidOperationException("Versi worker berbeda dari aplikasi v1.1.123. Tutup aplikasi dan pasang ulang pembaruan.");
         }
 
         private static async Task WaitPort(int port) { for (var i = 0; i < 90; i++) { if (PortOpen(port)) return; await Task.Delay(500); } throw new InvalidOperationException($"Service port {port} tidak aktif."); }

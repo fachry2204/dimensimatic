@@ -148,7 +148,7 @@ final class ReleaseStatus extends Component
         $deleted = 0;
         foreach ($ids as $id) {
             $deleted += DB::table('jobs')
-                ->whereIn('queue', ['status-checks', 'cms-verification'])
+                ->whereIn('queue', ['status-checks', 'cms-verification', 'identifier-updates'])
                 ->where('payload', 'like', '%'.$id.'%')
                 ->delete();
         }
