@@ -437,6 +437,21 @@ final class PublishReleasesTest extends TestCase
         Http::assertNotSent(fn ($request) => str_contains($request->url(), '/soundfresh/') || str_contains($request->url(), '/releases/upload-release'));
     }
 
+    public function test_submitted_release_link_is_kept_and_draft_link_is_removed_after_cms_release(): void
+    {
+        $item = $this->draft('cms-55');
+        $item->update(['draft_url' => 'https://www.soundon.global/library/draft/abc']);
+        $this->fakeWorker(function ($request) {
+            if (str_ends_with($request->url(), '/drafts/publish')) return Http::response(['data' => ['published' => true, 'status' => 'under_review', 'release_url' => 'https://www.soundon.global/library/release/xyz']]);
+            return Http::response(['data' => ['status' => 'uploading']]);
+        });
+        app()->call([new PublishSoundOnRelease($item->id), 'handle']);
+        $fresh = $item->fresh();
+        $this->assertSame('success', $fresh->status);
+        $this->assertSame('https://www.soundon.global/library/release/xyz', $fresh->soundon_release_url);
+        $this->assertSame(PublishSoundOnRelease::DEFAULT_DRAFT_URL, $fresh->draft_url);
+    }
+
     public function test_unconfirmed_connection_reset_does_not_change_cms(): void
     {
         $item = $this->draft('cms-55');

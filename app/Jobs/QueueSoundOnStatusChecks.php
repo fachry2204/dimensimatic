@@ -85,8 +85,14 @@ final class QueueSoundOnStatusChecks implements ShouldQueue
                         if (filled($item['release_date'] ?? null)) {
                             $snapshot['release_date'] = $item['release_date'];
                         }
+                        $workflow = (string) ($item['workflow_status'] ?? 'unknown');
+                        if (in_array($workflow, ['uploading', 'published', 'released', 'live'], true)) {
+                            \App\Models\PublishRelease::query()->where('cms_release_id', (string) $item['release_id'])->update(['draft_url' => PublishSoundOnRelease::DEFAULT_DRAFT_URL]);
+                        }
                         $job->update([
-                            'soundfresh_workflow_status' => (string) ($item['workflow_status'] ?? 'unknown'),
+                            'soundfresh_workflow_status' => $workflow,
+                            // Once Dimensi Suara reports the release as released, its draft link is no longer needed.
+                            'soundon_draft_url' => in_array($workflow, ['uploading', 'published', 'released', 'live'], true) ? null : $job->soundon_draft_url,
                             'metadata_snapshot_json' => $snapshot !== [] ? $snapshot : $job->metadata_snapshot_json,
                         ]);
                     }

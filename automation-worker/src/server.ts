@@ -846,7 +846,7 @@ app.post("/v1/soundon/drafts/publish", async (req, reply) => {
         }
         if (matchesSelected(match)) {
             reportProgress(85,'Publish SoundOn sudah terkonfirmasi');
-            return {success:true,data:{published:true,status:match!.status,progress:getPublishProgress(body.progress_id)}};
+            return {success:true,data:{published:true,status:match!.status,release_url:match!.release_url,progress:getPublishProgress(body.progress_id)}};
         }
         reportProgress(20,'Membuka daftar Draft SoundOn');
         const storedEditor=draftReferenceFromUrl(target.href,new URL(baseUrl('soundon')).origin);
@@ -888,7 +888,7 @@ app.post("/v1/soundon/drafts/publish", async (req, reply) => {
             throw new Error('SOUNDON_PUBLISH_NOT_CONFIRMED: Next '+receipt.nextClicks+'/3 dan Submit telah diklik, tetapi penerimaan belum terkonfirmasi. CMS belum diubah. Hasil All releases='+JSON.stringify(rows));
         }
         reportProgress(85,'Publish SoundOn terkonfirmasi');
-        return {success:true,data:{published:true,status:match!.status,progress:getPublishProgress(body.progress_id)}};
+        return {success:true,data:{published:true,status:match!.status,release_url:match!.release_url,progress:getPublishProgress(body.progress_id)}};
     } catch (error) {
         return reply.code(422).send({success:false,error:error instanceof Error ? error.message : 'SOUNDON_PUBLISH_FAILED',data:{progress:getPublishProgress(body.progress_id)}});
     } finally { await closeContext(browser); }
