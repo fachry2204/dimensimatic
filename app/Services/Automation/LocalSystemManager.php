@@ -389,38 +389,41 @@ final class LocalSystemManager
     private function startWindowsArtisanProcess(array $arguments, string $pidFile, string $outputLog, string $errorLog): void
     {
         [$outputLog, $errorLog] = $this->uniqueWorkerLogs($pidFile, $outputLog, $errorLog);
-        $wrapper = base_path('bootstrap/app.php');
-        // An inline `cmd /C start ...` command loses its quoting when a
-        // Windows account/profile path contains a space. Place the exact
-        // quoted command in a local launcher file instead; cmd receives the
-        // launcher as one argument and can reliably start the detached worker.
-        $launcher = $this->writeWindowsLauncher(
-            basename($pidFile, '.pid').'.cmd',
-            'start "" /B '.$this->quoteWindowsArgument(PHP_BINARY)
-                .' '.$this->quoteWindowsArgument($wrapper)
-                .' --queue-runner '.$this->quoteWindowsArgument($pidFile)
-                .' '.implode(' ', $arguments)
-                .' > '.$this->quoteWindowsArgument($outputLog)
-                .' 2> '.$this->quoteWindowsArgument($errorLog),
-        );
-        // A launcher can fail transiently while a previous worker is still releasing
-        // its files. `start` failing means no child was created, so one retry is safe.
-        $process = new Process(['cmd.exe', '/D', '/S', '/C', $launcher], base_path());
-        $process->setTimeout(15);
+        // The cmd launcher exited 1 on some Windows PCs before it created the worker's
+        // error log, so the worker never started and nothing explained why. PowerShell's
+        // Start-Process starts the detached worker directly, creates both logs itself,
+        // and reports a real failure. The script is passed encoded to avoid quoting issues.
+        $wrapperArguments = array_merge([base_path('bootstrap/app.php'), '--queue-runner', $pidFile], $arguments);
+        $list = implode(',', array_map(fn (string $value): string => $this->psString('"'.$value.'"'), $wrapperArguments));
+        $script = '$ErrorActionPreference = "Stop"; $p = Start-Process -FilePath '.$this->psString(PHP_BINARY)
+            .' -ArgumentList @('.$list.') -WorkingDirectory '.$this->psString(base_path())
+            .' -WindowStyle Hidden -RedirectStandardOutput '.$this->psString($outputLog)
+            .' -RedirectStandardError '.$this->psString($errorLog).' -PassThru; if ($null -eq $p) { exit 2 }; exit 0';
+        $encoded = base64_encode((string) iconv('UTF-8', 'UTF-16LE', $script));
+        $command = ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded];
+
+        // A launch can fail transiently while a previous worker is still releasing its files.
+        $process = new Process($command, base_path());
+        $process->setTimeout(20);
         $process->run();
         if (! $process->isSuccessful()) {
             usleep(2_000_000);
-            $process = new Process(['cmd.exe', '/D', '/S', '/C', $launcher], base_path());
-            $process->setTimeout(15);
+            $process = new Process($command, base_path());
+            $process->setTimeout(20);
             $process->run();
         }
         if (! $process->isSuccessful()) {
-            // cmd can report a failure after the detached worker already claimed its PID file.
+            // The worker may still have claimed its PID file before the launcher reported failure.
             if ($this->waitForPidFile($pidFile)) {
                 return;
             }
-            throw new \RuntimeException('Worker queue gagal dinyalakan (exit '.$process->getExitCode().'). Launcher: '.$launcher.'. Log: '.$outputLog.' dan '.$errorLog.'. Output: '.trim($process->getOutput().$process->getErrorOutput()).'. Isi error log: '.$this->logTail($errorLog));
+            throw new \RuntimeException('Worker queue gagal dinyalakan (exit '.$process->getExitCode().'). Log: '.$outputLog.' dan '.$errorLog.'. Output: '.trim($process->getOutput().$process->getErrorOutput()).'. Isi error log: '.$this->logTail($errorLog));
         }
+    }
+
+    private function psString(string $value): string
+    {
+        return "'".str_replace("'", "''", $value)."'";
     }
 
     private function waitForPidFile(string $pidFile): bool
