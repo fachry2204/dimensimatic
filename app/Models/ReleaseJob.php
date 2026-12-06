@@ -17,6 +17,17 @@ class ReleaseJob extends Model
 
     protected $guarded = [];
 
+    protected static function booted(): void
+    {
+        // Working data is cleared at app start, so the SoundOn link is also kept per CMS release.
+        // Once SoundOn reports a status, the stored URL is the submitted release link, otherwise the draft link.
+        static::saved(function (self $job): void {
+            if ($job->wasChanged('soundon_draft_url')) {
+                SoundOnLink::remember($job->soundfresh_release_id, [filled($job->soundon_release_status) ? 'release_url' : 'draft_url' => $job->soundon_draft_url]);
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return ['status' => ReleaseJobStatus::class, 'checkpoint' => ReleaseCheckpoint::class, 'metadata_snapshot_json' => 'array', 'asset_progress_json' => 'array', 'soundon_isrcs_json' => 'array', 'soundon_status_checked_at' => 'datetime', 'soundon_check_started_at' => 'datetime', 'soundon_check_finished_at' => 'datetime', 'soundfresh_verified_at' => 'datetime', 'soundfresh_rejected_at' => 'datetime', 'started_at' => 'datetime', 'finished_at' => 'datetime', 'progress_updated_at' => 'datetime'];

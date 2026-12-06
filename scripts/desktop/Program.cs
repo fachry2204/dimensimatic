@@ -483,26 +483,30 @@ internal static class Program
         }
 
         private static string QuoteForCmd(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
-        // Removes old error screenshots once per app start. Failure only skips cleanup; the app still starts.
+        // Once per app start: remove old error screenshots and empty the working data of the fetch,
+        // status-check and submit pages. Failure only skips cleanup; the app still starts.
         private void RunStartupCleanup()
         {
-            try
+            foreach (var command in new[] { "artisan automation:cleanup-error-screenshots --days=14", "artisan automation:clear-working-data" })
             {
-                using var cleanup = new Process
+                try
                 {
-                    StartInfo = new ProcessStartInfo(Php(root), "artisan automation:cleanup-error-screenshots --days=14")
+                    using var cleanup = new Process
                     {
-                        WorkingDirectory = root,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    },
-                };
-                cleanup.Start();
-                if (!cleanup.WaitForExit(20000)) cleanup.Kill(entireProcessTree: true);
-            }
-            catch (Exception error)
-            {
-                Debug.WriteLine("Pembersihan screenshot gagal: " + error.Message);
+                        StartInfo = new ProcessStartInfo(Php(root), command)
+                        {
+                            WorkingDirectory = root,
+                            UseShellExecute = false,
+                            CreateNoWindow = true,
+                        },
+                    };
+                    cleanup.Start();
+                    if (!cleanup.WaitForExit(20000)) cleanup.Kill(entireProcessTree: true);
+                }
+                catch (Exception error)
+                {
+                    Debug.WriteLine("Pembersihan awal gagal (" + command + "): " + error.Message);
+                }
             }
         }
 

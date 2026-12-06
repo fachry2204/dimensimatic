@@ -88,6 +88,7 @@ final class QueueSoundOnStatusChecks implements ShouldQueue
                         $workflow = (string) ($item['workflow_status'] ?? 'unknown');
                         if (in_array($workflow, ['uploading', 'published', 'released', 'live'], true)) {
                             \App\Models\PublishRelease::query()->where('cms_release_id', (string) $item['release_id'])->update(['draft_url' => PublishSoundOnRelease::DEFAULT_DRAFT_URL]);
+                            \App\Models\SoundOnLink::forgetRelease((string) $item['release_id']);
                         }
                         $job->update([
                             'soundfresh_workflow_status' => $workflow,

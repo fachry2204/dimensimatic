@@ -96,6 +96,7 @@ final class PublishSoundOnRelease implements ShouldQueue
                     throw new RuntimeException('SoundOn belum mengonfirmasi publish. Status CMS belum diubah.');
                 }
                 $item->update(['soundon_published_at' => now(), 'soundon_release_url' => $result['release_url'] ?? $item->soundon_release_url, 'progress_percent' => 85, 'progress_message' => 'Publish SoundOn terkonfirmasi']);
+                \App\Models\SoundOnLink::remember($item->cms_release_id, ['release_url' => $result['release_url'] ?? null]);
             }
             $item->update(['status' => 'updating_cms', 'error' => null, 'progress_percent' => 90, 'progress_message' => 'Menjalankan Upload Release dan memeriksa status CMS']);
             $account = $sessions->ensure(Platform::Soundfresh);
@@ -109,6 +110,7 @@ final class PublishSoundOnRelease implements ShouldQueue
             // The release is now in CMS rilis, so the draft link is no longer needed.
             // The submitted SoundOn link stays in soundon_release_url for searching.
             $item->update(['status' => 'success', 'cms_uploaded_at' => now(), 'error' => null, 'draft_url' => self::DEFAULT_DRAFT_URL, 'progress_percent' => 100, 'progress_message' => 'Selesai: SoundOn dan CMS berhasil']);
+            \App\Models\SoundOnLink::forgetRelease($item->cms_release_id);
             ReleaseJob::query()->where('soundfresh_release_id', $item->cms_release_id)
                 ->where('soundfresh_workflow_status', 'under_review')->update(['soundfresh_workflow_status' => 'uploading', 'soundon_draft_url' => null]);
         } catch (Throwable $error) {
