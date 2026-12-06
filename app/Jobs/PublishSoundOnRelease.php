@@ -66,6 +66,16 @@ final class PublishSoundOnRelease implements ShouldQueue
                         if (($result['published'] ?? false) !== true) {
                             throw new RuntimeException('SOUNDON_CONNECTION_LOST: Koneksi worker terputus dan status publish belum terkonfirmasi. Submit tidak diulang otomatis. Periksa rilisan di SoundOn lalu coba lagi.', 0, $error);
                         }
+                    } elseif (str_contains($error->getMessage(), 'SOUNDON_PUBLISH_NOT_CONFIRMED')) {
+                        // Submit was clicked, but SoundOn's list had not shown the release yet.
+                        // Re-read it without submitting again; a missing release still fails.
+                        $item->update(['progress_message' => 'Submit terkirim; memeriksa ulang penerimaan SoundOn']);
+                        try {
+                            $result = $worker->reconcileSoundOnPublish($item->draft_id, $item->title, $item->artist, $account->session_state_encrypted);
+                        } catch (Throwable) {
+                            $result = [];
+                        }
+                        if (($result['published'] ?? false) !== true) throw $error;
                     } else {
                         if (! str_contains($error->getMessage(), 'AUTH_SESSION_EXPIRED')) throw $error;
                         // The SPA can redirect after initial validation. Refresh once;

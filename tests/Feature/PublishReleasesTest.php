@@ -410,6 +410,33 @@ final class PublishReleasesTest extends TestCase
         $this->assertCount(1, Http::recorded(fn ($request) => str_ends_with($request->url(), '/releases/upload-release')));
     }
 
+    public function test_unconfirmed_submit_reconciles_read_only_and_updates_cms_when_soundon_has_it(): void
+    {
+        $item = $this->draft('cms-55');
+        $submits = 0;
+        $this->fakeWorker(function ($request) use (&$submits) {
+            if (str_ends_with($request->url(), '/drafts/publish')) { $submits++; return Http::response(['error' => 'SOUNDON_PUBLISH_NOT_CONFIRMED: Next 3/3 dan Submit telah diklik'], 422); }
+            if (str_ends_with($request->url(), '/drafts/reconcile')) return Http::response(['data' => ['published' => true, 'status' => 'under_review']]);
+            return Http::response(['data' => ['status' => 'uploading']]);
+        });
+        app()->call([new PublishSoundOnRelease($item->id), 'handle']);
+        $this->assertSame(1, $submits);
+        $this->assertSame('success', $item->fresh()->status);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/drafts/reconcile'));
+    }
+
+    public function test_unconfirmed_submit_that_soundon_does_not_show_stays_failed_without_cms_change(): void
+    {
+        $item = $this->draft('cms-55');
+        $this->fakeWorker(function ($request) {
+            if (str_ends_with($request->url(), '/drafts/publish')) return Http::response(['error' => 'SOUNDON_PUBLISH_NOT_CONFIRMED: Submit telah diklik'], 422);
+            return Http::response(['data' => ['published' => false]]);
+        });
+        app()->call([new PublishSoundOnRelease($item->id), 'handle']);
+        $this->assertSame('failed', $item->fresh()->status);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/soundfresh/') || str_contains($request->url(), '/releases/upload-release'));
+    }
+
     public function test_unconfirmed_connection_reset_does_not_change_cms(): void
     {
         $item = $this->draft('cms-55');
