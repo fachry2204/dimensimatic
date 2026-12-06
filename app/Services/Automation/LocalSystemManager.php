@@ -78,16 +78,33 @@ final class LocalSystemManager
         }
         $this->startQueueWorkers();
 
-        $deadline = microtime(true) + 10;
+        // A slow PC can need much longer than 10s to boot PHP, Node and the queue workers.
+        $deadline = microtime(true) + 60;
+        $retried = false;
         do {
-            usleep(200_000);
+            usleep(500_000);
             $status = $this->status();
             if ($status['server'] && $status['worker'] && $status['queues_online']) {
                 return [...$status, 'message' => 'Server, browser worker, dan queue worker berhasil dinyalakan.'];
             }
+            if (! $retried && microtime(true) > $deadline - 35) {
+                // One more launch attempt for whatever is still down (starters skip live processes).
+                $retried = true;
+                try {
+                    if (! $status['server']) $this->startServer();
+                    if (! $status['worker']) $this->startWorker();
+                    if (! $status['queues_online']) $this->startQueueWorkers();
+                } catch (\Throwable) {
+                }
+            }
         } while (microtime(true) < $deadline);
 
-        throw new RuntimeException('Server, browser worker, atau queue worker belum merespons. Periksa storage/logs/app-service-error.log, automation-worker-error.log, dan release-worker.log.');
+        $down = array_keys(array_filter(['server' => $status['server'], 'browser worker' => $status['worker'], 'queue worker' => $status['queues_online']], fn ($up) => ! $up));
+        $logs = storage_path('logs/');
+        throw new RuntimeException('Belum merespons setelah 60 detik: '.implode(', ', $down).'. app-service-error: '.$this->logTail($logs.'app-service-error.log', 5)
+            .' || automation-worker-error: '.$this->logTail($logs.'automation-worker-error.log', 5)
+            .' || launcher-worker-error: '.$this->logTail($logs.'launcher-worker-error.log', 5)
+            .' || launcher-release-queue-worker-error: '.$this->logTail($logs.'launcher-release-queue-worker-error.log', 5));
     }
 
     /** Stop only the local browser worker process; the web server stays online. */
