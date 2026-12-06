@@ -45,7 +45,7 @@ class AutomaticCmsVerificationTest extends TestCase
         $service = app(\App\Services\Automation\QueueCmsVerification::class);
         $service->dispatchDetected();
         $service->dispatchDetected();
-        Queue::assertPushedOn('cms-verification', VerifySoundfreshReleaseIdentifiers::class);
+        Queue::assertPushedOn('identifier-updates', VerifySoundfreshReleaseIdentifiers::class);
         Queue::assertPushed(VerifySoundfreshReleaseIdentifiers::class, 1);
         $this->assertSame('sending', $ready->fresh()->soundfresh_verify_status);
         $this->assertSame('failed', $failed->fresh()->soundfresh_verify_status);
@@ -85,7 +85,7 @@ class AutomaticCmsVerificationTest extends TestCase
         $page->pollStatusUpdates();
         $page->pollStatusUpdates();
         $this->assertDatabaseCount('jobs', 1);
-        $this->assertDatabaseHas('jobs', ['queue' => 'cms-verification']);
+        $this->assertDatabaseHas('jobs', ['queue' => 'identifier-updates']);
         $this->assertSame('sending', $job->fresh()->soundfresh_verify_status);
     }
 
