@@ -389,11 +389,16 @@ final class LocalSystemManager
     private function startWindowsArtisanProcess(array $arguments, string $pidFile, string $outputLog, string $errorLog): void
     {
         [$outputLog, $errorLog] = $this->uniqueWorkerLogs($pidFile, $outputLog, $errorLog);
+        $this->startDetachedWindowsProcess(array_merge([base_path('bootstrap/app.php'), '--queue-runner', $pidFile], $arguments), $pidFile, $outputLog, $errorLog);
+    }
+
+    /** @param array<int, string> $wrapperArguments */
+    private function startDetachedWindowsProcess(array $wrapperArguments, string $pidFile, string $outputLog, string $errorLog): void
+    {
         // The cmd launcher exited 1 on some Windows PCs before it created the worker's
         // error log, so the worker never started and nothing explained why. PowerShell's
         // Start-Process starts the detached worker directly, creates both logs itself,
         // and reports a real failure. The script is passed encoded to avoid quoting issues.
-        $wrapperArguments = array_merge([base_path('bootstrap/app.php'), '--queue-runner', $pidFile], $arguments);
         $list = implode(',', array_map(fn (string $value): string => $this->psString('"'.$value.'"'), $wrapperArguments));
         $script = '$ErrorActionPreference = "Stop"; $p = Start-Process -FilePath '.$this->psString(PHP_BINARY)
             .' -ArgumentList @('.$list.') -WorkingDirectory '.$this->psString(base_path())
@@ -450,19 +455,8 @@ final class LocalSystemManager
     private function startWindowsNodeProcess(string $node, string $directory, string $pidFile, string $outputLog, string $errorLog): void
     {
         [$outputLog, $errorLog] = $this->uniqueWorkerLogs($pidFile, $outputLog, $errorLog);
-        $launcher = $this->writeWindowsLauncher(
-            'browser-worker.cmd',
-            'start "" /B '.$this->quoteWindowsArgument(PHP_BINARY)
-                .' '.$this->quoteWindowsArgument(base_path('bootstrap/app.php'))
-                .' --node-runner '.$this->quoteWindowsArgument($pidFile)
-                .' '.$this->quoteWindowsArgument($directory)
-                .' '.$this->quoteWindowsArgument($node)
-                .' > '.$this->quoteWindowsArgument($outputLog)
-                .' 2> '.$this->quoteWindowsArgument($errorLog),
-        );
-
-        $process = new Process(['cmd.exe', '/D', '/S', '/C', $launcher], base_path());
-        $process->setTimeout(15)->mustRun();
+        // Same launch path as the queue worker: a cmd launcher could fail before its logs exist.
+        $this->startDetachedWindowsProcess([base_path('bootstrap/app.php'), '--node-runner', $pidFile, $directory, $node], $pidFile, $outputLog, $errorLog);
     }
 
     private function writeWindowsLauncher(string $name, string $command): string
