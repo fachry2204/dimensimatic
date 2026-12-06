@@ -57,4 +57,21 @@ class ClearWorkingDataTest extends TestCase
         SoundOnLink::forgetRelease('cms-77');
         $this->assertSame(0, SoundOnLink::count());
     }
+
+    public function test_pid_files_are_removed_and_running_publish_blocks_the_clean_up(): void
+    {
+        $pid = storage_path('app/zz-test-worker.pid');
+        file_put_contents($pid, '123');
+        $this->releaseJob();
+
+        $this->artisan('automation:clear-working-data')->assertSuccessful();
+        $this->assertFileDoesNotExist($pid);
+        $this->assertSame(0, ReleaseJob::count());
+
+        $this->releaseJob(['idempotency_key' => 'clear-2']);
+        PublishRelease::create(['draft_id' => 'cms-1', 'draft_url' => 'x', 'title' => 'T', 'artist' => 'A', 'status' => 'publishing']);
+        $this->artisan('automation:clear-working-data')->assertSuccessful();
+        $this->assertSame(1, ReleaseJob::count());
+        $this->assertSame(1, PublishRelease::count());
+    }
 }

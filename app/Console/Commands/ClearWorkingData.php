@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\PublishRelease;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -15,6 +16,16 @@ class ClearWorkingData extends Command
     /** Accounts, sessions, settings, mappings, users and soundon_links are never touched. */
     public function handle(): int
     {
+        // A publish that is still running would lose its row mid-flight (and its Submit would be repeated).
+        if (Schema::hasTable('publish_releases') && PublishRelease::whereIn('status', ['publishing', 'updating_cms'])->where('updated_at', '>', now()->subMinutes(10))->exists()) {
+            $this->info('Publish sedang berjalan; data kerja tidak dikosongkan.');
+
+            return self::SUCCESS;
+        }
+        // Stale pid files could point at a recycled process id; services rewrite them on start.
+        foreach (glob(storage_path('app/*.pid')) ?: [] as $pidFile) {
+            @unlink($pidFile);
+        }
         DB::transaction(function (): void {
             foreach (['automation_artifacts', 'automation_events', 'release_assets', 'release_jobs', 'automation_runs', 'publish_releases', 'failed_jobs'] as $table) {
                 if (Schema::hasTable($table)) {

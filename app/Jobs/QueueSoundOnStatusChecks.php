@@ -80,16 +80,17 @@ final class QueueSoundOnStatusChecks implements ShouldQueue
                 $known = ReleaseJob::query()->whereIn('soundfresh_release_id', $ids->all())->get()->keyBy('soundfresh_release_id');
                 foreach ($canonicalItems->whereIn('release_id', $ids->all()) as $item) {
                     $job = $known->get((string) $item['release_id']);
+                    // Saved links go away for every released release, even without a local row (rows are emptied at app start).
+                    if (in_array((string) ($item['workflow_status'] ?? ''), ['uploading', 'published', 'released', 'live'], true)) {
+                        \App\Models\PublishRelease::query()->where('cms_release_id', (string) $item['release_id'])->update(['draft_url' => PublishSoundOnRelease::DEFAULT_DRAFT_URL]);
+                        \App\Models\SoundOnLink::forgetRelease((string) $item['release_id']);
+                    }
                     if ($job) {
                         $snapshot = $job->metadata_snapshot_json ?? [];
                         if (filled($item['release_date'] ?? null)) {
                             $snapshot['release_date'] = $item['release_date'];
                         }
                         $workflow = (string) ($item['workflow_status'] ?? 'unknown');
-                        if (in_array($workflow, ['uploading', 'published', 'released', 'live'], true)) {
-                            \App\Models\PublishRelease::query()->where('cms_release_id', (string) $item['release_id'])->update(['draft_url' => PublishSoundOnRelease::DEFAULT_DRAFT_URL]);
-                            \App\Models\SoundOnLink::forgetRelease((string) $item['release_id']);
-                        }
                         $job->update([
                             'soundfresh_workflow_status' => $workflow,
                             // Once Dimensi Suara reports the release as released, its draft link is no longer needed.

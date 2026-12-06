@@ -69,7 +69,7 @@ internal static class Program
 
         public MainWindow(string root)
         {
-            this.root = root; Text = "DimensiMatic v1.1.119"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width = 1440; Height = 900; MinimumSize = new Size(1000, 680); StartPosition = FormStartPosition.CenterScreen;
+            this.root = root; Text = "DimensiMatic v1.1.120"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width = 1440; Height = 900; MinimumSize = new Size(1000, 680); StartPosition = FormStartPosition.CenterScreen;
             defaultWindowIcon = Icon is null ? null : (Icon)Icon.Clone();
             Controls.Add(view); Controls.Add(status); Shown += async (_, _) => await StartAsync();
             serviceMonitor.Tick += async (_, _) => await RecoverServicesAsync();
@@ -168,7 +168,7 @@ internal static class Program
                 if (!string.IsNullOrEmpty(name) && name.Length <= 80)
                 {
                     systemName = name;
-                    Text = systemName + " v1.1.119";
+                    Text = systemName + " v1.1.120";
                 }
             }
             if (!branding.TryGetProperty("favicon", out var faviconValue)) return;
@@ -204,9 +204,9 @@ internal static class Program
             RunStartupCleanup();
             Start("app",Php(root), ["artisan", "serve", "--host=127.0.0.1", $"--port={AppPort}"], root, automationKey);
             Start("scheduler", Php(root), ["artisan", "schedule:work", "--no-interaction"], root, automationKey);
-            StartQueueWorker("release-automation,default", "release-queue-worker.pid", "release-worker.log", "release-worker-error.log");
-            StartQueueWorker("status-checks", "status-queue-worker.pid", "status-worker.log", "status-worker-error.log");
-            StartQueueWorker("cms-verification", "cms-queue-worker.pid", "cms-worker.log", "cms-worker-error.log");
+            StartQueueWorker("release-automation,default", "release-queue-worker.pid");
+            StartQueueWorker("status-checks", "status-queue-worker.pid");
+            StartQueueWorker("cms-verification", "cms-queue-worker.pid");
             Start("worker", Node(root), ["--env-file=.env", "dist/server.js"], Path.Combine(root, "automation-worker"), automationKey);
         }
 
@@ -375,7 +375,7 @@ internal static class Program
         }
 
         private static readonly string[] WorkerPidFiles = [
-            "desktop-app.pid", "desktop-scheduler.pid", "automation-worker-desktop.pid",
+            "desktop-app.pid", "desktop-scheduler.pid", "desktop-release-queue-worker.pid", "desktop-status-queue-worker.pid", "desktop-cms-queue-worker.pid", "automation-worker-desktop.pid",
             "automation-worker.pid", "release-queue-worker.pid", "status-queue-worker.pid", "cms-queue-worker.pid", "laravel-server.pid",
         ];
 
@@ -441,32 +441,12 @@ internal static class Program
             try { using var q = new ManagementObjectSearcher("SELECT CommandLine, ExecutablePath FROM Win32_Process WHERE Name='php.exe'"); return q.Get().Cast<ManagementObject>().Any(p => { var command = (string?)p["CommandLine"] ?? ""; return IsBundledRuntime((string?)p["ExecutablePath"]) && command.Contains("queue:work", StringComparison.OrdinalIgnoreCase) && command.Contains(queue, StringComparison.OrdinalIgnoreCase); }); }
             catch { return false; }
         }
-        private void StartQueueWorker(string queue, string pidFileName, string outputLog, string errorLog)
+        // Started directly (no cmd launcher): cmd "start /B" exited 1 on Windows 11.
+        private void StartQueueWorker(string queue, string pidFileName)
         {
-            var pidFile = Path.Combine(root, "storage", "app", pidFileName);
-            var wrapper = Path.Combine(root, "bootstrap", "app.php");
-            var logs = Path.Combine(root, "storage", "logs");
-            var launchId = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N");
-            var launcher = Path.Combine(root, "storage", "app", Path.GetFileNameWithoutExtension(pidFileName) + "-" + launchId + ".cmd");
-            outputLog = Path.GetFileNameWithoutExtension(outputLog) + "-" + launchId + ".log";
-            errorLog = Path.GetFileNameWithoutExtension(errorLog) + "-" + launchId + ".log";
-            File.WriteAllText(pidFile + ".logs.json", System.Text.Json.JsonSerializer.Serialize(new { stdout = Path.Combine(logs, outputLog), stderr = Path.Combine(logs, errorLog) }));
-            Directory.CreateDirectory(Path.GetDirectoryName(launcher)!);
-            var command = "start \"\" /B " + QuoteForCmd(Php(root)) + " " + QuoteForCmd(wrapper)
-                + " --queue-runner " + QuoteForCmd(pidFile)
-                + " queue:work database --queue=" + queue + " --sleep=2 --tries=3 --timeout=2700"
-                + " > " + QuoteForCmd(Path.Combine(logs, outputLog))
-                + " 2> " + QuoteForCmd(Path.Combine(logs, errorLog));
-            File.WriteAllText(launcher, "@echo off\r\n" + command + "\r\n");
-            var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("ComSpec")!) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden };
-            info.ArgumentList.Add("/D"); info.ArgumentList.Add("/S"); info.ArgumentList.Add("/C"); info.ArgumentList.Add(launcher);
-            info.Environment["AUTOMATION_HMAC_KEY"] = automationKey;
-            info.Environment["PLAYWRIGHT_SERVICE_URL"] = $"http://127.0.0.1:{WorkerPort}";
-            info.Environment["PLAYWRIGHT_CHROMIUM_EXECUTABLE"] = browserExecutable;
-            info.Environment["PORT"] = WorkerPort.ToString();
-            info.Environment["APP_URL"] = $"http://127.0.0.1:{AppPort}";
-            info.Environment["PATH"] = Path.Combine(root, "runtime", "media") + Path.PathSeparator + (info.Environment["PATH"] ?? Environment.GetEnvironmentVariable("PATH") ?? "");
-            Process.Start(info);
+            var name = Path.GetFileNameWithoutExtension(pidFileName);
+            Start(name, Php(root), [Path.Combine(root, "bootstrap", "app.php"), "--queue-runner", Path.Combine(root, "storage", "app", pidFileName),
+                "queue:work", "database", "--queue=" + queue, "--sleep=2", "--tries=3", "--timeout=2700"], root, automationKey);
         }
         private static bool IsExternalUrl(string? value)
         {
@@ -482,7 +462,6 @@ internal static class Program
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
 
-        private static string QuoteForCmd(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
         // Once per app start: remove old error screenshots and empty the working data of the fetch,
         // status-check and submit pages. Failure only skips cleanup; the app still starts.
         private void RunStartupCleanup()
@@ -560,10 +539,10 @@ internal static class Program
             request.Headers.Add("X-Automation-Nonce", nonce);
             request.Headers.Add("X-Automation-Signature", signature);
             using var response = await client.SendAsync(request);
-            if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Worker tidak sesuai atau belum diperbarui. Pasang ulang DimensiMatic v1.1.119 lalu buka kembali.");
+            if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Worker tidak sesuai atau belum diperbarui. Pasang ulang DimensiMatic v1.1.120 lalu buka kembali.");
             using var document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            if (document.RootElement.GetProperty("data").GetProperty("version").GetString() != "1.1.119")
-                throw new InvalidOperationException("Versi worker berbeda dari aplikasi v1.1.119. Tutup aplikasi dan pasang ulang pembaruan.");
+            if (document.RootElement.GetProperty("data").GetProperty("version").GetString() != "1.1.120")
+                throw new InvalidOperationException("Versi worker berbeda dari aplikasi v1.1.120. Tutup aplikasi dan pasang ulang pembaruan.");
         }
 
         private static async Task WaitPort(int port) { for (var i = 0; i < 90; i++) { if (PortOpen(port)) return; await Task.Delay(500); } throw new InvalidOperationException($"Service port {port} tidak aktif."); }
