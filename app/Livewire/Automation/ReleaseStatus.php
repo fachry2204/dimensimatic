@@ -437,7 +437,8 @@ final class ReleaseStatus extends Component
             return;
         }
         $this->rejectingJobId = $job->id;
-        $this->rejectReason = trim((string) $job->soundon_rejection_reason);
+        $reason = trim((string) $job->soundon_rejection_reason);
+        $this->rejectReason = $reason === '' ? '' : \App\Services\Automation\QueueCmsRejection::message($job, $reason);
         $this->resetValidation('rejectReason');
     }
 

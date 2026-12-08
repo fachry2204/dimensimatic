@@ -237,7 +237,7 @@ final class ReleaseStatusTest extends TestCase
         ]);
         Livewire::test(ReleaseStatus::class)
             ->call('openRejectInSoundfresh', $job->id)
-            ->assertSet('rejectReason', 'Audio tidak memenuhi ketentuan')
+            ->assertSet('rejectReason', fn ($reason) => str_contains($reason, 'Audio tidak memenuhi ketentuan') && str_contains($reason, 'Rilisan Harus Ditolak') && str_contains($reason, 'ajukan kembali'))
             ->set('rejectReason', 'Pesan penolakan yang telah dikonfirmasi operator')
             ->call('rejectInSoundfresh')
             ->assertSet('syncMessage', 'Reject untuk Rilisan Harus Ditolak telah diantrikan. Worker akan mengirim alasan ke Dimensi Suara.');

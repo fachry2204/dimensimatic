@@ -50,7 +50,7 @@ class AutomaticCmsRejectionTest extends TestCase
         app(QueueCmsRejection::class)->dispatchDetected();
         Queue::assertPushedOn('cms-verification', RejectSoundfreshRelease::class);
         Queue::assertPushed(RejectSoundfreshRelease::class, 1);
-        Queue::assertPushed(RejectSoundfreshRelease::class, fn ($queued) => $queued->reason === $reason);
+        Queue::assertPushed(RejectSoundfreshRelease::class, fn ($queued) => str_contains($queued->reason, $reason) && str_contains($queued->reason, 'ajukan kembali'));
         $this->assertSame('rejecting', $job->fresh()->soundfresh_verify_status);
     }
 
