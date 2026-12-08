@@ -208,12 +208,10 @@
                                         <button type="button" wire:click="openRejectInSoundfresh('{{ $job->id }}')" class="secondary-button release-status-action release-status-action--failed" title="{{ \App\Support\SystemBranding::text($job->soundfresh_verify_error) }}">
                                             Gagal
                                         </button>
-                                    @elseif($soundOnStatus === 'not_approved' && filled($job->soundon_rejection_reason))
+                                    @elseif($soundOnStatus === 'not_approved')
                                         <button type="button" wire:click="openRejectInSoundfresh('{{ $job->id }}')" class="secondary-button release-status-action release-status-action--failed" title="Masukkan pesan penolakan sebelum dikirim ke {{ $cmsName }}">
                                             Reject di {{ $cmsName }}
                                         </button>
-                                    @elseif($soundOnStatus === 'not_approved')
-                                        <button type="button" class="secondary-button release-status-action release-status-action--disabled" disabled aria-disabled="true" title="Cek status kembali untuk mengambil alasan penolakan">Alasan belum tersedia</button>
                                     @elseif($verifyStatus === 'sending')
                                         <button type="button" class="secondary-button release-status-action release-status-action--disabled" disabled aria-disabled="true" title="Pengiriman UPC dan ISRC ke {{ $cmsName }} sedang berjalan">Mengubah UPC &amp; ISRC...</button>
                                         <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-indigo-100" role="progressbar" aria-label="Mengubah UPC dan ISRC {{ $title }} di {{ $cmsName }}">
