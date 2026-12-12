@@ -1,6 +1,6 @@
 param(
-    [string]$Output = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Dimensimatic-Setup-v1.1.123.exe'),
-    [string]$PublishDirectory = (Join-Path $PSScriptRoot 'installer\bin\publish-v1.1.123'),
+    [string]$Output = (Join-Path (Split-Path -Parent $PSScriptRoot) 'Dimensimatic-Setup-v1.1.124.exe'),
+    [string]$PublishDirectory = (Join-Path $PSScriptRoot 'installer\bin\publish-v1.1.124'),
     [string]$WorkerDistDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'automation-worker\dist'),
     [string]$StageDirectory = (Join-Path $PSScriptRoot 'installer\stage')
 )
