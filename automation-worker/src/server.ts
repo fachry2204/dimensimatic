@@ -131,11 +131,14 @@ app.post("/v1/sessions/login", async (req, reply) => {
         return reply
             .code(422)
             .send({ success: false, error: "INVALID_LOGIN_REQUEST" });
-    // Login runs headless by default so the Dimensi Suara / SoundOn website is
-    // not shown on the desktop. Set BROWSER_MANUAL_LOGIN_HEADFUL=true to show the
-    // window again when an OTP/CAPTCHA has to be completed by hand.
-    const manualHeadful = process.env.BROWSER_MANUAL_LOGIN_HEADFUL === "true";
-    const browser = await sessionContext(undefined, { headless: !manualHeadful });
+    // Login runs headless so the website is not shown on the desktop. When an
+    // OTP/CAPTCHA needs a person, the same login is repeated in a visible window.
+    const hidden = await loginAttempt(body, reply, true);
+    if (hidden?.data?.manual_auth_required !== true) return hidden;
+    return loginAttempt(body, reply, false);
+});
+async function loginAttempt(body: any, reply: any, headless: boolean): Promise<any> {
+    const browser = await sessionContext(undefined, { headless });
     try {
         const page = await browser.newPage();
         await page.goto(loginUrl(body.platform, body.cms_login_url), {
@@ -184,6 +187,8 @@ app.post("/v1/sessions/login", async (req, reply) => {
             ? authSelectors.soundfresh
             : authSelectors.soundon).authenticatedUrl.test(new URL(page.url()).pathname);
         if (challenge && !authenticatedRoute) {
+            // Nobody can complete it in a hidden window; the caller retries visibly.
+            if (headless) return { success: true, data: { manual_auth_required: true } };
             const deadline = Date.now() + 180_000;
             while (Date.now() < deadline) {
                 await page.waitForTimeout(500);
@@ -231,7 +236,7 @@ app.post("/v1/sessions/login", async (req, reply) => {
     } finally {
         await closeContext(browser);
     }
-});
+}
 async function collectCmsReleases(req: any, reply: any, progress?: (value: any) => void) {
     const body = req.body as any;
     const requestedStatus = ["under_review", "uploading", "all"].includes(body?.options?.release_status)
