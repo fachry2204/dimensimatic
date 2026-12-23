@@ -65,7 +65,8 @@ final class ReleaseStatus extends Component
             ->where('summary_json->automatic_run', true)->latest('created_at')->latest('id')->first();
         if (! $latest || $latest->id === $this->statusRunId) return;
         $current = $this->statusRunId ? AutomationRun::find($this->statusRunId) : null;
-        if (! $current || $latest->created_at->gt($current->created_at)) {
+        // A fresh automatic run is empty until its first rows are written; switching earlier blanks the table.
+        if (! $current || ($latest->created_at->gt($current->created_at) && $latest->releaseJobs()->whereNotNull('soundon_check_status')->exists())) {
             $this->showStatusRun($latest);
             $this->bulkCheckRequested = in_array($latest->status->value, ['queued', 'running'], true);
         }

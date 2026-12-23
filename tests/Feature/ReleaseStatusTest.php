@@ -27,6 +27,27 @@ final class ReleaseStatusTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_new_automatic_run_is_followed_only_after_it_has_rows(): void
+    {
+        $this->seed(AccessControlSeeder::class);
+        $viewer = User::factory()->create();
+        $viewer->assignRole('Viewer');
+        $make = fn (string $key, AutomationRun $run) => ReleaseJob::query()->create([
+            'automation_run_id' => $run->id, 'soundfresh_release_id' => $key, 'soundfresh_release_url' => 'https://soundfresh.example/'.$key,
+            'idempotency_key' => $key, 'release_title' => $key, 'artist_name' => 'A', 'status' => 'completed', 'checkpoint' => 'draft_saved',
+            'soundfresh_workflow_status' => 'uploading', 'soundon_check_status' => 'detected',
+        ]);
+        $old = AutomationRun::query()->create(['status' => 'completed', 'summary_json' => ['purpose' => 'soundon_status_check', 'automatic_run' => true]]);
+        $make('OLD-1', $old);
+        $component = Livewire::actingAs($viewer)->test(ReleaseStatus::class)->assertSet('statusRunId', $old->id);
+
+        $new = AutomationRun::query()->create(['status' => 'queued', 'created_at' => now()->addMinute(), 'summary_json' => ['purpose' => 'soundon_status_check', 'automatic_run' => true]]);
+        $component->call('pollStatusUpdates')->assertSet('statusRunId', $old->id);
+
+        $make('NEW-1', $new);
+        $component->call('pollStatusUpdates')->assertSet('statusRunId', $new->id);
+    }
+
     public function test_viewer_can_open_release_status_and_see_release(): void
     {
         $this->seed(AccessControlSeeder::class);
