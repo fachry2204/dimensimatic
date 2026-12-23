@@ -48,6 +48,27 @@ final class ReleaseStatusTest extends TestCase
         $component->call('pollStatusUpdates')->assertSet('statusRunId', $new->id);
     }
 
+    public function test_checked_releases_stay_listed_when_another_scan_moved_them_to_a_newer_run(): void
+    {
+        $this->seed(AccessControlSeeder::class);
+        $viewer = User::factory()->create();
+        $viewer->assignRole('Viewer');
+        $make = fn (string $key, AutomationRun $run) => ReleaseJob::query()->create([
+            'automation_run_id' => $run->id, 'soundfresh_release_id' => $key, 'soundfresh_release_url' => 'https://soundfresh.example/'.$key,
+            'idempotency_key' => $key, 'release_title' => 'Judul '.$key, 'artist_name' => 'A', 'status' => 'completed', 'checkpoint' => 'draft_saved',
+            'soundfresh_workflow_status' => 'uploading', 'soundon_check_status' => 'detected', 'soundon_release_status' => 'under_review',
+        ]);
+        $first = AutomationRun::query()->create(['status' => 'completed', 'summary_json' => ['purpose' => 'soundon_status_check']]);
+        $second = AutomationRun::query()->create(['status' => 'completed', 'summary_json' => ['purpose' => 'soundon_status_check']]);
+        $make('R-1', $first);
+        $make('R-2', $second);
+
+        Livewire::actingAs($viewer)->test(ReleaseStatus::class)
+            ->set('statusRunId', $first->id)
+            ->assertSee('Judul R-1')
+            ->assertSee('Judul R-2');
+    }
+
     public function test_viewer_can_open_release_status_and_see_release(): void
     {
         $this->seed(AccessControlSeeder::class);
