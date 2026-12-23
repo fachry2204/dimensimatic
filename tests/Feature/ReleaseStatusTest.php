@@ -899,7 +899,8 @@ final class ReleaseStatusTest extends TestCase
         foreach ([
             ['under_review', 'Hanya Under Review'],
             ['uploading', 'Hanya Uploading'],
-            ['verified', 'Jangan Tampilkan Verified'],
+            ['verified', 'Sudah Verified'],
+            ['rejected', 'Sudah Ditolak'],
         ] as $index => [$workflowStatus, $title]) {
             ReleaseJob::query()->create([
                 'automation_run_id' => $run->id,
@@ -918,15 +919,15 @@ final class ReleaseStatusTest extends TestCase
             ->set('checkSourceTab', 'uploading')
             ->assertSee('Hanya Uploading')
             ->assertDontSee('Hanya Under Review')
-            ->assertDontSee('Jangan Tampilkan Verified')
+            ->assertSee('Sudah Verified')->assertSee('Sudah Ditolak')
             ->set('checkSourceTab', 'under_review')
             ->assertSee('Hanya Under Review')
             ->assertDontSee('Hanya Uploading')
-            ->assertDontSee('Jangan Tampilkan Verified')
+            ->assertDontSee('Sudah Verified')
             ->set('checkSourceTab', 'both')
             ->assertSee('Hanya Under Review')
             ->assertSee('Hanya Uploading')
-            ->assertDontSee('Jangan Tampilkan Verified');
+            ->assertSee('Sudah Verified')->assertSee('Sudah Ditolak');
     }
 
     public function test_bulk_status_check_replaces_saved_statuses_and_rechecks_all_current_uploads(): void

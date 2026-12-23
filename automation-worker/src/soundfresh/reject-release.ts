@@ -1,6 +1,8 @@
 import type { Locator, Page } from "playwright";
+import { isUploading } from "./upload-release.js";
 
 async function isRejected(page: Page): Promise<boolean> {
+    if (await isUploading(page)) return false;
     return page.getByText(/^(?:Rejected|Release rejected|Ditolak|Rilisan ditolak)$/i).evaluateAll(elements =>
         elements.some(element => !element.closest('nav, aside, a, [role="dialog"], .modal')
             && (element as HTMLElement).getClientRects().length > 0),

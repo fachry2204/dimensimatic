@@ -66,6 +66,18 @@ test('fills the current Publish Release modal, persists UPC/ISRC, and does not s
     } finally { await page.close(); }
 });
 
+test('does not trust stray Approved text and saved codes while the release is still Upload DSP', async () => {
+    const page = await browser.newPage();
+    try {
+        const submissions = await fixture(page);
+        await page.evaluate(({ upc, isrc }) => {
+            document.body.insertAdjacentHTML('beforeend', `<p>Approved</p><p>${upc} ${isrc}</p>`);
+        }, { upc: codes.upc, isrc: codes.isrcs[0]! });
+        await verifySoundfreshRelease(page, { upc: codes.upc, isrcs: [codes.isrcs[0]!] }, { timeoutMs: 2000 });
+        expect(submissions).toHaveLength(1);
+    } finally { await page.close(); }
+});
+
 test('maps every album ISRC by track label even when the modal DOM order differs', async () => {
     const page = await browser.newPage();
     try {

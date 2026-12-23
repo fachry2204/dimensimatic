@@ -123,6 +123,13 @@ final class QueueSoundOnStatusChecks implements ShouldQueue
                         'soundfresh_workflow_status' => $sourceStatus,
                         'metadata_snapshot_json' => $snapshot !== [] ? $snapshot : $job->metadata_snapshot_json,
                     ]);
+                    // The CMS still lists it as Uploading, so an earlier "success" did not stick. Failed is retried after detection.
+                    if (in_array($job->soundfresh_verify_status, ['success', 'rejected'], true)) {
+                        $job->update([
+                            'soundfresh_verify_status' => 'failed',
+                            'soundfresh_verify_error' => \App\Support\SystemBranding::text('Dimensi Suara masih menampilkan rilisan ini di tab Uploading, jadi perubahan sebelumnya belum tersimpan. Pengiriman diulang otomatis.'),
+                        ]);
+                    }
 
                     return $job->fresh();
                 }

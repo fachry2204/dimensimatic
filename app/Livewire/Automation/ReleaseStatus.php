@@ -550,8 +550,9 @@ final class ReleaseStatus extends Component
     {
         $sourceStatuses = match ($this->checkSourceTab) {
             'under_review' => ['under_review'],
-            'uploading' => ['uploading'],
-            default => ['under_review', 'uploading'],
+            // Keep releases listed with their outcome after the CMS update moves them out of Uploading.
+            'uploading' => ['uploading', 'verified', 'rejected'],
+            default => ['under_review', 'uploading', 'verified', 'rejected'],
         };
 
         $query = ReleaseJob::query()

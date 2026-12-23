@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { isUploading } from "./upload-release.js";
 
 export type VerifyReleaseIdentifiers = { upc: string; isrcs: string[] };
 
@@ -7,7 +8,8 @@ async function persistedIdentifiers(page: Page, identifiers: VerifyReleaseIdenti
         .filter({ visible: true }).evaluateAll(nodes => nodes.some(node =>
             !node.closest('nav, aside, a, button, select, label, [role="dialog"], dialog, .modal.show'),
         )).catch(() => false);
-    if (!verified) return false;
+    // The Upload DSP badge outranks any stray "Approved"/"Live" text elsewhere on the page.
+    if (!verified || await isUploading(page)) return false;
     const text = (await page.locator('body').innerText()).toUpperCase();
     return new RegExp(`\\b${identifiers.upc}\\b`).test(text)
         && identifiers.isrcs.every(isrc => new RegExp(`\\b${isrc}\\b`).test(text));

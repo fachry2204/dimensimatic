@@ -6,7 +6,7 @@ async function assertCmsSession(page: Page): Promise<void> {
         throw new Error('AUTH_SESSION_EXPIRED: Sesi Dimensi Suara berakhir saat Upload Release.');
     }
 }
-async function isUploading(page: Page): Promise<boolean> {
+export async function isUploading(page: Page): Promise<boolean> {
     return page.getByText(/^\s*(?:uploading|upload\s*dsp)\s*$/i).filter({visible:true}).evaluateAll(nodes=>nodes.some(node=>
         !node.closest('nav, aside, a, button, select, label, [role="dialog"], dialog, .modal.show'))).catch(()=>false);
 }
