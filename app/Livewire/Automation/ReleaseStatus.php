@@ -557,13 +557,15 @@ final class ReleaseStatus extends Component
         $query = ReleaseJob::query()
             ->with('automationRun')
             ->whereNotNull('soundon_check_status')
-            // Not limited to one run: a release has a single row that overlapping scans move between runs,
-            // so filtering by run id made checked releases vanish from the table.
+            // Any status-check run, not one run id: a release has a single row that overlapping scans move between
+            // runs, so filtering by one id made checked releases vanish. Pipeline history stays hidden.
+            ->when($this->statusRunId, fn ($query) => $query->whereIn('automation_run_id', AutomationRun::query()->where('summary_json->purpose', 'soundon_status_check')->select('id')))
             ->whereIn('soundfresh_workflow_status', $sourceStatuses)
             ->latest('updated_at');
 
         $metricQuery = ReleaseJob::query()
             ->whereNotNull('soundon_check_status')
+            ->when($this->statusRunId, fn ($query) => $query->whereIn('automation_run_id', AutomationRun::query()->where('summary_json->purpose', 'soundon_status_check')->select('id')))
             ->whereIn('soundfresh_workflow_status', $sourceStatuses);
         $latestStatusRunId = AutomationRun::query()
             ->where('summary_json->purpose', 'soundon_status_check')

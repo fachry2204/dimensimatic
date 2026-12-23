@@ -56,7 +56,7 @@ final class ReleaseStatusTest extends TestCase
         $make = fn (string $key, AutomationRun $run) => ReleaseJob::query()->create([
             'automation_run_id' => $run->id, 'soundfresh_release_id' => $key, 'soundfresh_release_url' => 'https://soundfresh.example/'.$key,
             'idempotency_key' => $key, 'release_title' => 'Judul '.$key, 'artist_name' => 'A', 'status' => 'completed', 'checkpoint' => 'draft_saved',
-            'soundfresh_workflow_status' => 'uploading', 'soundon_check_status' => 'detected', 'soundon_release_status' => 'under_review',
+            'soundfresh_workflow_status' => 'uploading', 'soundon_check_status' => 'detected', 'soundon_release_status' => 'live',
         ]);
         $first = AutomationRun::query()->create(['status' => 'completed', 'summary_json' => ['purpose' => 'soundon_status_check']]);
         $second = AutomationRun::query()->create(['status' => 'completed', 'summary_json' => ['purpose' => 'soundon_status_check']]);
@@ -64,7 +64,7 @@ final class ReleaseStatusTest extends TestCase
         $make('R-2', $second);
 
         Livewire::actingAs($viewer)->test(ReleaseStatus::class)
-            ->set('statusRunId', $first->id)
+            ->set('statusRunId', $first->id)->set('soundOnStatus', 'all')
             ->assertSee('Judul R-1')
             ->assertSee('Judul R-2');
     }
