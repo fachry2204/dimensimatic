@@ -26,6 +26,13 @@ final class ReadableReleaseError
     public static function explain(?string $code, ?string $message): array
     {
         $message = (string) $message;
+        if (preg_match('/Pesan SoundOn:\s*(.+?)(?=\s*\[screenshot:|\s+Antrean dilanjutkan|\s*$)/su', $message, $soundOn)) {
+            return [
+                'title' => 'SoundOn menolak isian form',
+                'reason' => 'Pesan dari SoundOn: '.trim($soundOn[1]),
+                'action' => 'Perbaiki isian yang ditunjukkan SoundOn (lihat tangkapan layar pada Detail), lalu tekan Retry.',
+            ];
+        }
         if ($code === 'CMS_REVIEW_FAILED' || str_contains(strtoupper($message), 'SOUNDFRESH_REVIEW_')
             || str_contains(strtoupper($message), 'SOUNDFRESH_UI_CHANGED:REVIEW_RELEASE')) {
             return [

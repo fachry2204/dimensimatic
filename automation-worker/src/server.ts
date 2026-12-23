@@ -657,11 +657,15 @@ app.post("/v1/soundon/drafts/create", async (req, reply) => {
         } catch (error) {
             const code =
                 error instanceof Error ? error.message : "DRAFT_SAVE_FAILED";
-            await screenshot(page, "soundon-draft-error").catch(() => undefined);
+            const evidence = await errorEvidence(page);
             req.log.warn({ code }, "SoundOn draft creation failed");
             return reply
                 .code(code.includes("DANGEROUS") ? 403 : 501)
-                .send({ success: false, error: code });
+                .send({
+                    success: false,
+                    error: evidence.messages.length ? `${code} || Pesan SoundOn: ${evidence.messages.join(" | ")}` : code,
+                    screenshot_base64: evidence.screenshot,
+                });
         }
     } finally {
         activeJobContexts.delete(id);
@@ -1677,6 +1681,28 @@ app.post("/v1/jobs/cancel-all", async () => {
     await Promise.allSettled(contexts.map((context) => closeContext(context)));
     return { success: true, data: { cancelled_contexts: contexts.length } };
 });
+// SoundOn's own validation texts (red field errors, toasts) plus a full-page screenshot, so the operator sees what SoundOn complained about.
+async function errorEvidence(page: any): Promise<{ messages: string[]; screenshot?: string }> {
+    const messages: string[] = await page.evaluate(() => {
+        const selector = '.semi-form-field-error-message, .semi-input-wrapper-error, [class*="error-message"], [class*="errorMessage"], .semi-toast-content, .semi-notification-notice-content, [role="alert"]';
+        const found: string[] = [];
+        for (const el of Array.from(document.querySelectorAll(selector)) as HTMLElement[]) {
+            const text = (el.innerText || '').replace(/\s+/g, ' ').trim();
+            if (!text || text.length > 300 || !el.getClientRects().length) continue;
+            const label = (el.closest('.semi-form-field') as HTMLElement | null)?.querySelector('label')?.textContent?.replace(/\s+/g, ' ').replace(/\*/g, '').trim();
+            found.push(label && !text.includes(label) ? `${label}: ${text}` : text);
+        }
+        return [...new Set(found)].slice(0, 12);
+    }).catch(() => []);
+    let image: string | undefined;
+    try {
+        const { readFile } = await import("node:fs/promises");
+        const path = await screenshot(page, "soundon-draft-error");
+        const bytes = await readFile(path);
+        if (bytes.length < 8_000_000) image = bytes.toString("base64");
+    } catch { /* evidence is best effort */ }
+    return { messages, screenshot: image };
+}
 async function screenshot(page: any, prefix: string): Promise<string> {
     const { mkdir } = await import("node:fs/promises");
     const { resolve } = await import("node:path");
