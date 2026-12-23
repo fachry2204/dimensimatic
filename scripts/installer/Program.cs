@@ -34,7 +34,7 @@ internal static class Program
 
     private sealed class InstallerWindow : Form
     {
-        private readonly Label status = new() { Dock = DockStyle.Top, Height = 70, TextAlign = ContentAlignment.MiddleCenter, Text = "DimensiMatic Setup v1.1.128", Font = new Font("Segoe UI", 14, FontStyle.Bold) };
+        private readonly Label status = new() { Dock = DockStyle.Top, Height = 70, TextAlign = ContentAlignment.MiddleCenter, Text = "DimensiMatic Setup v1.1.129", Font = new Font("Segoe UI", 14, FontStyle.Bold) };
         private readonly ProgressBar progress = new() { Dock = DockStyle.Top, Height = 24, Style = ProgressBarStyle.Marquee };
         private readonly Button install = new() { Dock = DockStyle.Top, Height = 46, Text = "Install DimensiMatic" };
         private readonly Label note = new() { Dock = DockStyle.Fill, Padding = new Padding(18), TextAlign = ContentAlignment.TopLeft, Text = "Aplikasi akan dipasang di C:\\dimensimatic.\n\nUninstall tersedia di Start Menu (Uninstall DimensiMatic) atau di Settings > Apps.\n\nSetelah instalasi, login awal: admin / admin. Segera ganti password setelah masuk." };
@@ -544,7 +544,7 @@ internal static class Program
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Dimensimatic");
             key.SetValue("DisplayName", "DimensiMatic");
-            key.SetValue("DisplayVersion", "1.1.128");
+            key.SetValue("DisplayVersion", "1.1.129");
             key.SetValue("Publisher", "Dimensi Suara");
             key.SetValue("InstallLocation", target);
             key.SetValue("DisplayIcon", Path.Combine(target, "Dimensimatic.exe"));
