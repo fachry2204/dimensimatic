@@ -94,6 +94,7 @@ class UpdatePromptTest extends TestCase
     public function test_running_worker_blocks_installer_and_leaves_scheduling_disabled(): void
     {
         $this->admin();
+        \Illuminate\Support\Sleep::fake();
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         $this->assertIsResource($socket);
         config(['automation.worker_url' => 'http://'.stream_socket_get_name($socket, false)]);

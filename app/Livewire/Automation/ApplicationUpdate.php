@@ -240,7 +240,7 @@ class ApplicationUpdate extends Component
             $this->setUpdateStage('backup', 'Seluruh worker sudah berhenti. Membuat cadangan database dan pengaturan.');
             app(UpdateBackup::class)->capture();
         } catch (Throwable $error) {
-            $this->setUpdateStage('failed', 'Installer tidak dijalankan: '.$error->getMessage());
+            $this->setUpdateStage('failed', 'Installer tidak dijalankan: '.($error->getMessage() ?: 'proses otomatis lain masih berjalan. Coba lagi sebentar lagi.').' Worker menyala kembali saat Anda memulai pekerjaan berikutnya.');
             return;
         }
 

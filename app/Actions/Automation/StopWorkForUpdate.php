@@ -9,6 +9,7 @@ use App\Models\ReleaseJob;
 use App\Services\Automation\LocalSystemManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Sleep;
 use RuntimeException;
 
 class StopWorkForUpdate
@@ -17,11 +18,16 @@ class StopWorkForUpdate
     {
         // Share the scheduler's cycle lock before stopping its consumers, so a
         // scheduled tick cannot enqueue new work between shutdown and backup.
-        Cache::lock('automation:automatic-cycle', 120)->block(20, function (): void {
+        Cache::lock('automation:automatic-cycle', 120)->block(90, function (): void {
             AutomationSetting::current()->update(['automatic_run_enabled' => false]);
-            $status = app(LocalSystemManager::class)->stopAllWorkers();
-            if ($status['worker'] || $status['release_workers'] || $status['status_workers'] || $status['cms_workers']) {
-                throw new RuntimeException('Sebagian worker belum berhenti. Installer tidak dijalankan.');
+            // Windows can keep a killed worker's port and lock for a moment, so check again before giving up.
+            for ($attempt = 1; ; $attempt++) {
+                $status = app(LocalSystemManager::class)->stopAllWorkers();
+                $running = array_keys(array_filter(['browser worker' => $status['worker'], 'antrean rilisan' => $status['release_workers'],
+                    'antrean cek status' => $status['status_workers'], 'antrean Dimensi Suara' => $status['cms_workers']]));
+                if ($running === []) break;
+                if ($attempt === 5) throw new RuntimeException('Sebagian worker belum berhenti: '.implode(', ', $running).'. Installer tidak dijalankan.');
+                Sleep::for(2)->seconds();
             }
             DB::transaction(function () {
                 AutomationSetting::current()->update(['automatic_run_enabled' => false]);

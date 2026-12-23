@@ -6,6 +6,7 @@ namespace App\Services\Automation;
 
 use RuntimeException;
 use Illuminate\Support\Facades\Cache;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 final class LocalSystemManager
@@ -121,8 +122,7 @@ final class LocalSystemManager
             $pid = (int) trim((string) file_get_contents($pidFile));
             if ($pid > 0 && PHP_OS_FAMILY === 'Windows') {
                 if ($this->windowsPidIsOurs($pid, 'php.exe', true)) {
-                    $kill = new Process(['taskkill.exe', '/PID', (string) $pid, '/T', '/F']);
-                    $kill->setTimeout(5)->run();
+                    $this->killTree($pid);
                     $stopped = true;
                 }
             }
@@ -133,8 +133,7 @@ final class LocalSystemManager
         if (PHP_OS_FAMILY === 'Windows' && is_file($desktopPidFile)) {
             $desktopPid = (int) trim((string) file_get_contents($desktopPidFile));
             if ($this->windowsPidIsOurs($desktopPid, 'node.exe')) {
-                $kill = new Process(['taskkill.exe', '/PID', (string) $desktopPid, '/T', '/F']);
-                $kill->setTimeout(5)->run();
+                $this->killTree($desktopPid);
                 $stopped = true;
             }
             @unlink($desktopPidFile);
@@ -145,8 +144,7 @@ final class LocalSystemManager
         // or touching unrelated Node services on the computer.
         if (PHP_OS_FAMILY === 'Windows') {
             foreach ($this->windowsBrowserWorkerProcessIds() as $processId) {
-                $kill = new Process(['taskkill.exe', '/PID', (string) $processId, '/T', '/F']);
-                $kill->setTimeout(5)->run();
+                $this->killTree($processId);
                 $stopped = true;
             }
         }
@@ -192,8 +190,7 @@ final class LocalSystemManager
                 if ($pid > 0 && $this->windowsPidIsOurs($pid, 'php.exe', true)) {
                     // The recorded PID supervises a child Artisan process.
                     // Stop its tree so the old child cannot retain the queue.
-                    $kill = new Process(['taskkill.exe', '/PID', (string) $pid, '/T', '/F']);
-                    $kill->setTimeout(5)->run();
+                    $this->killTree($pid);
                 }
                 @unlink($pidFile);
             }
@@ -201,8 +198,7 @@ final class LocalSystemManager
             // supervisor PID. Terminate every exact queue process discovered
             // through WMIC so Stop followed by Ambil starts a clean consumer.
             foreach ($this->windowsQueueProcessIds((string) $queue) as $processId) {
-                $kill = new Process(['taskkill.exe', '/PID', (string) $processId, '/T', '/F']);
-                $kill->setTimeout(5)->run();
+                $this->killTree($processId);
             }
 
         }
@@ -215,6 +211,16 @@ final class LocalSystemManager
         $browser = $this->stop();
 
         return [...$this->status(), 'message' => 'Browser worker dan seluruh queue worker berhasil dihentikan. '.$browser['message']];
+    }
+
+    /** A slow taskkill must not abort the stop; callers check status() for what is still running. */
+    private function killTree(int $pid): void
+    {
+        try {
+            (new Process(['taskkill.exe', '/PID', (string) $pid, '/T', '/F']))->setTimeout(15)->run();
+        } catch (ProcessTimedOutException) {
+            logger()->warning('taskkill_timed_out', ['pid' => $pid]);
+        }
     }
 
     private function workerIsOnline(): bool
@@ -351,7 +357,11 @@ final class LocalSystemManager
         }
         $script = 'Get-CimInstance Win32_Process -Filter "'.$filter.'" | ForEach-Object { "CommandLine=$($_.CommandLine)"; "ExecutablePath=$($_.ExecutablePath)"; "ProcessId=$($_.ProcessId)"; "" }';
         $process = new Process(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', $script]);
-        $process->setTimeout(15)->run();
+        try {
+            $process->setTimeout(15)->run();
+        } catch (ProcessTimedOutException) {
+            // Same as a PowerShell that cannot start: fall back to the PID files.
+        }
         if (! $process->isSuccessful()) {
             $cache->put('windows-process-inventory-unavailable', true, 600);
 

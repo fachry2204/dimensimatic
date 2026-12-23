@@ -200,7 +200,7 @@ internal static class Program
                 try
                 {
                     if (!BelongsToInstallation(process, normalizedTarget)) continue;
-                    if (!process.CloseMainWindow()) process.Kill(entireProcessTree: true);
+                    if (!process.CloseMainWindow()) process.Kill();
                     await WaitOrKill(process);
                 }
                 catch { TryKill(process); }
@@ -209,10 +209,7 @@ internal static class Program
 
             await StopOwnedRuntimeProcesses(target);
 
-            var locked = new[] {
-                Path.Combine(target, "runtime", "node", "node.exe"),
-                Path.Combine(target, "runtime", "php", "php.exe"),
-            }.Where(IsFileLocked).ToArray();
+            var locked = LockedFiles(target);
             if (locked.Length > 0)
                 throw new InvalidOperationException("DimensiMatic masih menggunakan file runtime. Tutup aplikasi melalui Task Manager lalu jalankan installer kembali. File terkunci: " + string.Join(", ", locked.Select(Path.GetFileName)));
         }
@@ -245,10 +242,7 @@ internal static class Program
                 if (owned.Count == 0)
                 {
                     await Task.Delay(500); // let Windows release mapped executable files
-                    var stillLocked = new[] {
-                        Path.Combine(target, "runtime", "node", "node.exe"),
-                        Path.Combine(target, "runtime", "php", "php.exe"),
-                    }.Where(IsFileLocked).ToArray();
+                    var stillLocked = LockedFiles(target);
                     if (stillLocked.Length == 0) return;
 
                     lastFound = stillLocked.Select(path => Path.GetFileName(path) + " (file masih terkunci)").ToList();
@@ -316,16 +310,25 @@ internal static class Program
             catch { return false; }
         }
 
+        // Never kill the desktop host's process tree: an in-app update starts this installer from the
+        // host, and Windows .NET refuses to kill a tree that contains the caller, leaving the host alive.
         private static async Task WaitOrKill(Process process)
         {
-            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8)); }
-            catch { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8)); }
+            // Closing also stops every service, which can take longer than a few seconds.
+            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(45)); }
+            catch { process.Kill(); await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8)); }
         }
 
         private static void TryKill(Process process)
         {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+            try { if (!process.HasExited) process.Kill(); } catch { }
         }
+
+        private static string[] LockedFiles(string target) => new[] {
+            Path.Combine(target, "Dimensimatic.exe"),
+            Path.Combine(target, "runtime", "node", "node.exe"),
+            Path.Combine(target, "runtime", "php", "php.exe"),
+        }.Where(IsFileLocked).ToArray();
 
         private static bool IsFileLocked(string path)
         {
