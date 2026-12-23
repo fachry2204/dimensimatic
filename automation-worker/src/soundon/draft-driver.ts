@@ -996,7 +996,20 @@ async function setContributorWithFallback(
 ): Promise<void> {
     // Missing choices are recorded by setSearchField. Never replace a source
     // contributor with a different person merely to make validation pass.
+    const before = (skippedFields.get(page) ?? []).length;
     await setSearchField(page, label, name, false, 0, role);
+    // A secondary contributor SoundOn cannot find is skipped with a warning; the primary
+    // artist's Vocalist credit stays required so the draft is never saved without it.
+    const isPrimary = primaryArtistEntries(primaryArtist, name).some((entry) => entry.localeCompare(name, undefined, { sensitivity: "accent" }) === 0);
+    if (label === "Contributors" && !isPrimary) {
+        const skipped = skippedFields.get(page) ?? [];
+        const added = skipped.slice(before);
+        if (added.length) {
+            skippedFields.set(page, skipped.slice(0, before));
+            optionalFieldWarnings.set(page, [...(optionalFieldWarnings.get(page) ?? []), ...added]);
+            console.warn(JSON.stringify({ event: 'optional_metadata_field_skipped', field: label, value: name, source: 'SoundOn' }));
+        }
+    }
 }
 
 export async function advanceWizardStep(page: Page): Promise<void> {
