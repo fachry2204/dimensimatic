@@ -41,6 +41,13 @@ final class ReadableReleaseError
                 'action' => 'Tekan Retry untuk melanjutkan Review Release, memilih aggregator SoundOn, dan mengonfirmasi status. Draft SoundOn yang sudah ada digunakan kembali tanpa upload ulang.',
             ];
         }
+        if (str_contains($message, 'SOUNDFRESH_UI_CHANGED')) {
+            return [
+                'title' => 'Tombol atau form CMS tidak ditemukan',
+                'reason' => \App\Support\SystemBranding::text('Sistem tidak menemukan tombol atau form yang diperlukan di halaman Dimensi Suara, jadi perubahan status belum terkirim.'),
+                'action' => 'Coba kirim lagi. Jika tetap gagal, kirimkan detail teknis di bawah ini.',
+            ];
+        }
         if ($code === 'SOUNDON_CONTRIBUTOR_NOT_PERSISTED'
             && preg_match('/SOUNDON_CONTRIBUTOR_NOT_PERSISTED:([^:]+):(.+?)(?=:stage=|:role=|[\r\n]|$)/u', $message, $match)) {
             $field = ['Primary artists' => 'Artis utama', 'Featured artists' => 'Artis pendukung', 'Songwriters' => 'Penulis lagu',

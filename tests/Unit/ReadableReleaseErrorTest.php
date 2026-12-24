@@ -21,6 +21,13 @@ class ReadableReleaseErrorTest extends TestCase
         $this->assertStringContainsString('tanpa upload ulang', $result['action']);
     }
 
+    public function test_missing_cms_button_is_explained_without_raw_technical_text(): void
+    {
+        $result = ReadableReleaseError::explain(null, 'SOUNDFRESH_UI_CHANGED:verify_release_dropdown:buttons=["block Reject Release"]:url=https://dimensisuara.id/admin/releases/3625');
+        $this->assertStringContainsString('belum terkirim', $result['reason']);
+        $this->assertStringNotContainsString('verify_release_dropdown', $result['reason']);
+    }
+
     public function test_soundon_name_validation_is_not_reported_as_missing_profile(): void
     {
         $result = ReadableReleaseError::explain('SOUNDON_CONTRIBUTOR_NOT_PERSISTED',

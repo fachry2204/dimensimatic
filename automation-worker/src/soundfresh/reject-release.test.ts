@@ -59,6 +59,48 @@ for (const rollback of [false, true]) test(`does not report success when CMS ${r
     } finally { await page.close(); }
 });
 
+// Markup copied from the live dimensisuara.id release page.
+for (const mode of ['refreshes', 'needs reload', 'fails'] as const) test(`rejects through the live CMS markup when saving ${mode}`, async () => {
+    const page = await browser.newPage();
+    try {
+        let rejected = false;
+        const reasons: string[] = [];
+        await page.route('https://cms-live.test/**', async route => {
+            if (route.request().method() === 'POST') {
+                reasons.push(new URLSearchParams(route.request().postData() ?? '').get('reason') ?? '');
+                rejected = mode !== 'fails';
+                await route.fulfill({ body: 'ok' });
+                return;
+            }
+            await route.fulfill({ contentType: 'text/html', body: `
+                <button type="button" onclick="window.verifyClicked=true"><i>verified</i> Verify Release</button>
+                ${rejected ? '' : `<button type="button" onclick="document.querySelector('#reject-modal').className='modal fade show'"><i>block</i> Reject Release</button>`}
+                <div style="display:none"><button class="dropdown-item">Reject Release</button></div>
+                <div class="album-status"><span class="badge">${rejected ? 'Rejected' : 'Upload DSP'}</span></div>
+                <div class="offcanvas" style="visibility:hidden"><table><tr><td><span class="badge">Rejected</span></td></tr></table></div>
+                <style>.modal{display:none}.modal.show{display:block}</style>
+                <div class="modal fade" id="reject-modal"><div class="modal-dialog"><div class="modal-content">
+                    <h5 class="modal-title">Reject Release</h5><a data-bs-dismiss="modal"><i>close</i></a>
+                    <form id="reject-form"><textarea name="reason" required></textarea></form>
+                    <button type="button">Cancel</button><button type="submit" form="reject-form">Reject Release</button>
+                </div></div></div>
+                <script>document.querySelector('#reject-form').onsubmit=async event=>{
+                    event.preventDefault();
+                    await fetch('/reject',{method:'POST',body:new URLSearchParams(new FormData(event.target))});
+                    document.querySelector('#reject-modal').className='modal fade';
+                    if(${mode === 'refreshes'}) location.reload();
+                    if(${mode === 'fails'}) document.querySelector('.album-status').textContent='';
+                };</script>` });
+        });
+        await page.goto('https://cms-live.test/admin/releases/3625');
+        const run = rejectSoundfreshRelease(page, 'UPC: already used', 1000);
+        if (mode === 'fails') await expect(run).rejects.toThrow('SOUNDFRESH_REJECT_NOT_CONFIRMED');
+        else await run;
+        expect(reasons).toEqual(['UPC: already used']);
+        expect(await page.evaluate(() => (window as any).verifyClicked)).toBeUndefined();
+    } finally { await page.close(); }
+});
+
 test('does not submit an empty rejection reason', async () => {
     const page = await browser.newPage();
     try {
