@@ -4,7 +4,7 @@
     <UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
     <AssemblyName>Dimensimatic</AssemblyName><RootNamespace>Dimensimatic.Desktop</RootNamespace>
     <ApplicationIcon>..\assets\dimensimatic-icon.ico</ApplicationIcon><Product>DimensiMatic</Product><Title>DimensiMatic</Title><Company>Dimensi Suara</Company>
-    <Version>1.1.131</Version><AssemblyVersion>1.1.131.0</AssemblyVersion><FileVersion>1.1.131.0</FileVersion><InformationalVersion>1.1.131</InformationalVersion>
+    <Version>1.1.132</Version><AssemblyVersion>1.1.132.0</AssemblyVersion><FileVersion>1.1.132.0</FileVersion><InformationalVersion>1.1.132</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
