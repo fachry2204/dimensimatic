@@ -65,7 +65,8 @@ final class ReleaseStatus extends Component
             ->where('summary_json->automatic_run', true)->latest('created_at')->latest('id')->first();
         if (! $latest || $latest->id === $this->statusRunId) return;
         $current = $this->statusRunId ? AutomationRun::find($this->statusRunId) : null;
-        if (! $current || $latest->created_at->gt($current->created_at)) {
+        // A fresh automatic run is empty until its first rows are written; switching earlier blanks the table.
+        if (! $current || ($latest->created_at->gt($current->created_at) && $latest->releaseJobs()->whereNotNull('soundon_check_status')->exists())) {
             $this->showStatusRun($latest);
             $this->bulkCheckRequested = in_array($latest->status->value, ['queued', 'running'], true);
         }
@@ -148,7 +149,7 @@ final class ReleaseStatus extends Component
         $deleted = 0;
         foreach ($ids as $id) {
             $deleted += DB::table('jobs')
-                ->whereIn('queue', ['status-checks', 'cms-verification'])
+                ->whereIn('queue', ['status-checks', 'cms-verification', 'identifier-updates'])
                 ->where('payload', 'like', '%'.$id.'%')
                 ->delete();
         }
@@ -437,7 +438,8 @@ final class ReleaseStatus extends Component
             return;
         }
         $this->rejectingJobId = $job->id;
-        $this->rejectReason = trim((string) $job->soundon_rejection_reason);
+        $reason = trim((string) $job->soundon_rejection_reason);
+        $this->rejectReason = $reason === '' ? '' : \App\Services\Automation\QueueCmsRejection::message($job, $reason);
         $this->resetValidation('rejectReason');
     }
 
@@ -548,21 +550,24 @@ final class ReleaseStatus extends Component
     {
         $sourceStatuses = match ($this->checkSourceTab) {
             'under_review' => ['under_review'],
-            'uploading' => ['uploading'],
-            default => ['under_review', 'uploading'],
+            // Keep releases listed with their outcome after the CMS update moves them out of Uploading.
+            'uploading' => ['uploading', 'verified', 'rejected'],
+            default => ['under_review', 'uploading', 'verified', 'rejected'],
         };
 
         $query = ReleaseJob::query()
             ->with('automationRun')
             ->whereNotNull('soundon_check_status')
+            // Any status-check run, not one run id: a release has a single row that overlapping scans move between
+            // runs, so filtering by one id made checked releases vanish. Pipeline history stays hidden.
+            ->when($this->statusRunId, fn ($query) => $query->whereIn('automation_run_id', AutomationRun::query()->where('summary_json->purpose', 'soundon_status_check')->select('id')))
             ->whereIn('soundfresh_workflow_status', $sourceStatuses)
-            ->when($this->statusRunId, fn ($query) => $query->where('automation_run_id', $this->statusRunId))
             ->latest('updated_at');
 
         $metricQuery = ReleaseJob::query()
             ->whereNotNull('soundon_check_status')
-            ->whereIn('soundfresh_workflow_status', $sourceStatuses)
-            ->when($this->statusRunId, fn ($query) => $query->where('automation_run_id', $this->statusRunId));
+            ->when($this->statusRunId, fn ($query) => $query->whereIn('automation_run_id', AutomationRun::query()->where('summary_json->purpose', 'soundon_status_check')->select('id')))
+            ->whereIn('soundfresh_workflow_status', $sourceStatuses);
         $latestStatusRunId = AutomationRun::query()
             ->where('summary_json->purpose', 'soundon_status_check')
             ->latest('created_at')->latest('id')

@@ -29,6 +29,14 @@ Route::middleware('guest')->group(function () {
 
 Route::middleware('auth')->group(function () {
     Route::get('/', Dashboard::class)->middleware('permission:automation.view')->name('automation.dashboard');
+    // Screenshot taken by the desktop host when a collection error is shown. Only UUID names are served.
+    Route::get('/error-screenshots/{diagnosticId}', function (string $diagnosticId) {
+        abort_unless(preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $diagnosticId) === 1, 404);
+        $path = storage_path('app/error-screenshots/'.$diagnosticId.'.png');
+        abort_unless(is_file($path), 404);
+
+        return response()->file($path, ['Content-Type' => 'image/png', 'Cache-Control' => 'no-store']);
+    })->middleware('permission:automation.view')->name('automation.error-screenshot');
     Route::get('/runs/{run}', RunDetail::class)->middleware('permission:automation.view')->name('automation.runs.show');
     Route::get('/mappings', MetadataMappings::class)->middleware('permission:mappings.manage')->name('automation.mappings');
     Route::get('/sync-metadata', SyncMetadata::class)->middleware('permission:mappings.manage')->name('automation.sync-metadata');

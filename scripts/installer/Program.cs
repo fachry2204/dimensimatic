@@ -34,10 +34,10 @@ internal static class Program
 
     private sealed class InstallerWindow : Form
     {
-        private readonly Label status = new() { Dock = DockStyle.Top, Height = 70, TextAlign = ContentAlignment.MiddleCenter, Text = "DimensiMatic Setup v1.1.114", Font = new Font("Segoe UI", 14, FontStyle.Bold) };
+        private readonly Label status = new() { Dock = DockStyle.Top, Height = 70, TextAlign = ContentAlignment.MiddleCenter, Text = "DimensiMatic Setup v1.1.134", Font = new Font("Segoe UI", 14, FontStyle.Bold) };
         private readonly ProgressBar progress = new() { Dock = DockStyle.Top, Height = 24, Style = ProgressBarStyle.Marquee };
         private readonly Button install = new() { Dock = DockStyle.Top, Height = 46, Text = "Install DimensiMatic" };
-        private readonly Label note = new() { Dock = DockStyle.Fill, Padding = new Padding(18), TextAlign = ContentAlignment.TopLeft, Text = "Aplikasi akan dipasang untuk pengguna Windows saat ini.\n\nLokasi: %LOCALAPPDATA%\\Programs\\Dimensimatic\n\nSetelah instalasi, login awal: admin / admin. Segera ganti password setelah masuk." };
+        private readonly Label note = new() { Dock = DockStyle.Fill, Padding = new Padding(18), TextAlign = ContentAlignment.TopLeft, Text = "Aplikasi akan dipasang di C:\\dimensimatic.\n\nUninstall tersedia di Start Menu (Uninstall DimensiMatic) atau di Settings > Apps.\n\nSetelah instalasi, login awal: admin / admin. Segera ganti password setelah masuk." };
         private readonly bool silentUpdate;
         private static readonly string InstallerLogPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -61,22 +61,38 @@ internal static class Program
         private async Task InstallAsync()
         {
             install.Enabled = false; progress.Visible = true;
-            var target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Dimensimatic");
+            var target = @"C:\dimensimatic";
             var temp = Path.Combine(Path.GetTempPath(), "DimensimaticSetup-" + Guid.NewGuid().ToString("N"));
             var isNewInstallation = !File.Exists(Path.Combine(target, ".env"));
             try
             {
                 Log("Instalasi dimulai. Mode otomatis: " + silentUpdate);
-                Directory.CreateDirectory(temp); Directory.CreateDirectory(target);
+                Directory.CreateDirectory(temp);
+                try { Directory.CreateDirectory(target); }
+                catch (UnauthorizedAccessException) { throw new InvalidOperationException("Tidak punya izin menulis ke " + target + ". Jalankan DimensiMatic Setup sebagai Administrator."); }
                 status.Text = "Menghentikan DimensiMatic yang sedang berjalan...";
                 Log(status.Text);
                 await StopRunningApplication(target);
                 DeleteOldWorkerFiles(target);
+                status.Text = "Memeriksa Microsoft Visual C++ Runtime...";
+                Log(status.Text);
+                await EnsureVisualCRuntime(temp);
                 status.Text = "Mengekstrak aplikasi...";
                 Log(status.Text);
                 var payload = Path.Combine(temp, "payload.7z"); var sevenZip = Path.Combine(temp, "7z.exe"); var sevenZipLibrary = Path.Combine(temp, "7z.dll");
                 ExtractResource("Dimensimatic.payload.7z", payload); ExtractResource("Dimensimatic.7z.exe", sevenZip); ExtractResource("Dimensimatic.7z.dll", sevenZipLibrary);
                 await Run(sevenZip, $"x -y -o\"{target}\" \"{payload}\"", temp);
+                var legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Dimensimatic");
+                if (isNewInstallation && File.Exists(Path.Combine(legacy, ".env")))
+                {
+                    // Copy (never move) the previous per-user install's data so the new location keeps the same database and keys.
+                    status.Text = "Menyalin data dari instalasi lama...";
+                    Log(status.Text);
+                    await StopRunningApplication(legacy);
+                    foreach (var relative in new[] { ".env", Path.Combine("automation-worker", ".env"), "database", Path.Combine("storage", "app") })
+                        CopyLegacyItem(Path.Combine(legacy, relative), Path.Combine(target, relative));
+                    isNewInstallation = false;
+                }
                 status.Text = "Menyiapkan database dan akun awal...";
                 Log(status.Text);
                 PrepareConfiguration(target, isNewInstallation);
@@ -85,6 +101,8 @@ internal static class Program
                 await Run(Path.Combine(target, "runtime", "php", "php.exe"), "artisan dimensimatic:bootstrap", target);
                 CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Dimensimatic.lnk"), Path.Combine(target, "Dimensimatic.exe"), target);
                 CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Dimensimatic.lnk"), Path.Combine(target, "Dimensimatic.exe"), target);
+                CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Uninstall DimensiMatic.lnk"), Path.Combine(target, "Uninstall-Dimensimatic.cmd"), target);
+                RegisterUninstaller(target);
                 status.Text = silentUpdate ? "Update selesai." : "Instalasi selesai."; progress.Visible = false;
                 Log(status.Text);
                 if (silentUpdate || MessageBox.Show("DimensiMatic berhasil diinstal. Buka sekarang?", "Selesai", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
@@ -137,6 +155,39 @@ internal static class Program
             catch { }
         }
 
+        private static void CopyLegacyItem(string source, string destination)
+        {
+            if (Directory.Exists(source))
+            {
+                Directory.CreateDirectory(destination);
+                foreach (var file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
+                foreach (var directory in Directory.GetDirectories(source)) CopyLegacyItem(directory, Path.Combine(destination, Path.GetFileName(directory)));
+            }
+            else if (File.Exists(source))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(source, destination, true);
+            }
+        }
+
+        // PHP and the desktop host need the Visual C++ 2015-2022 x64 runtime. Install the bundled
+        // Microsoft redistributable only when the runtime is missing. Exit code 3010 means success with reboot.
+        private static async Task EnsureVisualCRuntime(string temp)
+        {
+            using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64"))
+            {
+                if (key?.GetValue("Installed") is int installed && installed == 1) { Log("Visual C++ Runtime sudah terpasang."); return; }
+            }
+            var redistributable = Path.Combine(temp, "vc_redist.x64.exe");
+            ExtractResource("Dimensimatic.vc_redist.x64.exe", redistributable);
+            Log("Memasang Microsoft Visual C++ Redistributable.");
+            using var process = Process.Start(new ProcessStartInfo(redistributable, "/install /quiet /norestart") { UseShellExecute = false, CreateNoWindow = true })
+                ?? throw new InvalidOperationException("Installer Visual C++ Redistributable gagal dimulai.");
+            await process.WaitForExitAsync();
+            if (process.ExitCode != 0 && process.ExitCode != 3010)
+                throw new InvalidOperationException("Microsoft Visual C++ Redistributable gagal dipasang (kode " + process.ExitCode + "). Jalankan installer sebagai Administrator.");
+        }
+
         private static void ExtractResource(string name, string destination) { using var source = Assembly.GetExecutingAssembly().GetManifestResourceStream(name) ?? throw new InvalidOperationException($"Resource {name} tidak ditemukan."); using var output = File.Create(destination); source.CopyTo(output); }
 
         private static async Task StopRunningApplication(string target)
@@ -149,7 +200,7 @@ internal static class Program
                 try
                 {
                     if (!BelongsToInstallation(process, normalizedTarget)) continue;
-                    if (!process.CloseMainWindow()) process.Kill(entireProcessTree: true);
+                    if (!process.CloseMainWindow()) process.Kill();
                     await WaitOrKill(process);
                 }
                 catch { TryKill(process); }
@@ -158,10 +209,7 @@ internal static class Program
 
             await StopOwnedRuntimeProcesses(target);
 
-            var locked = new[] {
-                Path.Combine(target, "runtime", "node", "node.exe"),
-                Path.Combine(target, "runtime", "php", "php.exe"),
-            }.Where(IsFileLocked).ToArray();
+            var locked = LockedFiles(target);
             if (locked.Length > 0)
                 throw new InvalidOperationException("DimensiMatic masih menggunakan file runtime. Tutup aplikasi melalui Task Manager lalu jalankan installer kembali. File terkunci: " + string.Join(", ", locked.Select(Path.GetFileName)));
         }
@@ -194,10 +242,7 @@ internal static class Program
                 if (owned.Count == 0)
                 {
                     await Task.Delay(500); // let Windows release mapped executable files
-                    var stillLocked = new[] {
-                        Path.Combine(target, "runtime", "node", "node.exe"),
-                        Path.Combine(target, "runtime", "php", "php.exe"),
-                    }.Where(IsFileLocked).ToArray();
+                    var stillLocked = LockedFiles(target);
                     if (stillLocked.Length == 0) return;
 
                     lastFound = stillLocked.Select(path => Path.GetFileName(path) + " (file masih terkunci)").ToList();
@@ -265,16 +310,25 @@ internal static class Program
             catch { return false; }
         }
 
+        // Never kill the desktop host's process tree: an in-app update starts this installer from the
+        // host, and Windows .NET refuses to kill a tree that contains the caller, leaving the host alive.
         private static async Task WaitOrKill(Process process)
         {
-            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8)); }
-            catch { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8)); }
+            // Closing also stops every service, which can take longer than a few seconds.
+            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(45)); }
+            catch { process.Kill(); await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8)); }
         }
 
         private static void TryKill(Process process)
         {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+            try { if (!process.HasExited) process.Kill(); } catch { }
         }
+
+        private static string[] LockedFiles(string target) => new[] {
+            Path.Combine(target, "Dimensimatic.exe"),
+            Path.Combine(target, "runtime", "node", "node.exe"),
+            Path.Combine(target, "runtime", "php", "php.exe"),
+        }.Where(IsFileLocked).ToArray();
 
         private static bool IsFileLocked(string path)
         {
@@ -485,6 +539,20 @@ internal static class Program
             return process.ExitCode == 0;
         }
         private static async Task Run(string exe, string args, string cwd) { var p = Process.Start(new ProcessStartInfo(exe, args) { WorkingDirectory = cwd, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true }) ?? throw new InvalidOperationException("Proses instalasi gagal dimulai."); var stdout = p.StandardOutput.ReadToEndAsync(); var stderr = p.StandardError.ReadToEndAsync(); await p.WaitForExitAsync(); if (p.ExitCode != 0) throw new InvalidOperationException((await stderr) + Environment.NewLine + (await stdout)); }
+        // Per-user Add/Remove Programs entry so Windows Settings can uninstall the app.
+        private static void RegisterUninstaller(string target)
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Dimensimatic");
+            key.SetValue("DisplayName", "DimensiMatic");
+            key.SetValue("DisplayVersion", "1.1.134");
+            key.SetValue("Publisher", "Dimensi Suara");
+            key.SetValue("InstallLocation", target);
+            key.SetValue("DisplayIcon", Path.Combine(target, "Dimensimatic.exe"));
+            key.SetValue("UninstallString", "\"" + Path.Combine(target, "Uninstall-Dimensimatic.cmd") + "\"");
+            key.SetValue("NoModify", 1, Microsoft.Win32.RegistryValueKind.DWord);
+            key.SetValue("NoRepair", 1, Microsoft.Win32.RegistryValueKind.DWord);
+        }
+
         private static void CreateShortcut(string path, string target, string cwd) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); var shellType = Type.GetTypeFromProgID("WScript.Shell")!; dynamic shell = Activator.CreateInstance(shellType)!; dynamic shortcut = shell.CreateShortcut(path); shortcut.TargetPath = target; shortcut.WorkingDirectory = cwd; var iconPath = Path.Combine(cwd, "public", "favicon.ico"); shortcut.IconLocation = File.Exists(iconPath) ? iconPath : target + ",0"; shortcut.Description = "DimensiMatic Release Automation"; shortcut.Save(); System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shortcut); System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }
     }
 }

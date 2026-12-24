@@ -45,7 +45,7 @@ class AutomaticCmsVerificationTest extends TestCase
         $service = app(\App\Services\Automation\QueueCmsVerification::class);
         $service->dispatchDetected();
         $service->dispatchDetected();
-        Queue::assertPushedOn('cms-verification', VerifySoundfreshReleaseIdentifiers::class);
+        Queue::assertPushedOn('identifier-updates', VerifySoundfreshReleaseIdentifiers::class);
         Queue::assertPushed(VerifySoundfreshReleaseIdentifiers::class, 1);
         $this->assertSame('sending', $ready->fresh()->soundfresh_verify_status);
         $this->assertSame('failed', $failed->fresh()->soundfresh_verify_status);
@@ -85,7 +85,7 @@ class AutomaticCmsVerificationTest extends TestCase
         $page->pollStatusUpdates();
         $page->pollStatusUpdates();
         $this->assertDatabaseCount('jobs', 1);
-        $this->assertDatabaseHas('jobs', ['queue' => 'cms-verification']);
+        $this->assertDatabaseHas('jobs', ['queue' => 'identifier-updates']);
         $this->assertSame('sending', $job->fresh()->soundfresh_verify_status);
     }
 
@@ -169,6 +169,22 @@ class AutomaticCmsVerificationTest extends TestCase
             $this->assertNull($job->fresh()->soundfresh_verified_at);
         }
         Http::assertNothingSent();
+    }
+
+    public function test_a_release_still_uploading_in_the_cms_loses_its_false_success_and_is_retried(): void
+    {
+        Queue::fake();
+        $this->account('soundfresh');
+        $job = $this->release('4481', ['idempotency_key' => 'soundfresh:4481:soundon', 'soundfresh_workflow_status' => 'verified',
+            'soundfresh_verify_status' => 'success', 'soundon_check_status' => 'detected']);
+        Http::fake(['*' => Http::response(['success' => true, 'data' => ['items' => [['release_id' => '4481', 'title' => 'Mars Pemuda Bangkit',
+            'primary_artist' => 'GEMURA', 'track_count' => 1, 'detail_url' => 'https://dimensisuara.id/admin/releases/4481']]]])]);
+        app()->call([new \App\Jobs\QueueSoundOnStatusChecks(null), 'handle']);
+
+        $this->assertSame('uploading', $job->fresh()->soundfresh_workflow_status);
+        $this->assertSame('failed', $job->fresh()->soundfresh_verify_status);
+        $this->assertStringContainsString('masih menampilkan', $job->fresh()->soundfresh_verify_error);
+        $this->assertTrue(app(\App\Services\Automation\QueueCmsVerification::class)->dispatch($job, true));
     }
 
     public function test_a_closed_or_unconfirmed_remote_form_never_marks_cms_verified(): void

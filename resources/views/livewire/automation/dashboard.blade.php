@@ -23,6 +23,17 @@
         @if ($operationError)
             <div role="alert" class="mb-6 info-banner" style="border-color:#f4b8bf;background:#fff1f3;color:#a72f3d">
                 <div><strong>Proses tidak dapat dilanjutkan.</strong> {{ $operationError }}</div>
+                @if ($operationDiagnosticId)
+                    {{-- Polling re-renders this panel every 2s and would close the disclosure; wire:ignore keeps the user's open state and the JS-set screenshot. A new error gets a new key, so its content is rendered fresh. --}}
+                    <details class="mt-3" wire:key="error-{{ $operationDiagnosticId }}" wire:ignore>
+                        <summary class="cursor-pointer font-semibold">Detail error</summary>
+                        <p class="mt-2 text-sm">Kode pemeriksaan: <code>{{ $operationDiagnosticId }}</code></p>
+                        @if ($operationReportUrl)
+                            <p class="mt-2 text-sm"><a class="underline" href="{{ $operationReportUrl }}" target="_blank" rel="noopener">Kirim laporan ke GitHub</a> (buka di browser, periksa isinya, lalu klik Commit new file)</p>
+                        @endif
+                        <img id="operation-error-screenshot" alt="Screenshot error" class="mt-3 max-w-full rounded border" style="display:none" data-src-template="{{ route('automation.error-screenshot', ['diagnosticId' => '__ID__']) }}">
+                    </details>
+                @endif
             </div>
         @endif
 

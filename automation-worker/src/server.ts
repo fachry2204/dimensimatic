@@ -131,12 +131,14 @@ app.post("/v1/sessions/login", async (req, reply) => {
         return reply
             .code(422)
             .send({ success: false, error: "INVALID_LOGIN_REQUEST" });
-    // Show a real browser for OTP/CAPTCHA on desktop so the operator can
-    // complete the challenge in the same context whose cookies are persisted.
-    // Linux/server deployments remain headless unless explicitly configured.
-    const manualHeadful = process.env.BROWSER_MANUAL_LOGIN_HEADFUL === "true"
-        || (process.env.BROWSER_MANUAL_LOGIN_HEADFUL !== "false" && process.platform !== "linux");
-    const browser = await sessionContext(undefined, { headless: !manualHeadful });
+    // Login runs headless so the website is not shown on the desktop. When an
+    // OTP/CAPTCHA needs a person, the same login is repeated in a visible window.
+    const hidden = await loginAttempt(body, reply, true);
+    if (hidden?.data?.manual_auth_required !== true) return hidden;
+    return loginAttempt(body, reply, false);
+});
+async function loginAttempt(body: any, reply: any, headless: boolean): Promise<any> {
+    const browser = await sessionContext(undefined, { headless });
     try {
         const page = await browser.newPage();
         await page.goto(loginUrl(body.platform, body.cms_login_url), {
@@ -185,6 +187,8 @@ app.post("/v1/sessions/login", async (req, reply) => {
             ? authSelectors.soundfresh
             : authSelectors.soundon).authenticatedUrl.test(new URL(page.url()).pathname);
         if (challenge && !authenticatedRoute) {
+            // Nobody can complete it in a hidden window; the caller retries visibly.
+            if (headless) return { success: true, data: { manual_auth_required: true } };
             const deadline = Date.now() + 180_000;
             while (Date.now() < deadline) {
                 await page.waitForTimeout(500);
@@ -232,7 +236,7 @@ app.post("/v1/sessions/login", async (req, reply) => {
     } finally {
         await closeContext(browser);
     }
-});
+}
 async function collectCmsReleases(req: any, reply: any, progress?: (value: any) => void) {
     const body = req.body as any;
     const requestedStatus = ["under_review", "uploading", "all"].includes(body?.options?.release_status)
@@ -653,11 +657,15 @@ app.post("/v1/soundon/drafts/create", async (req, reply) => {
         } catch (error) {
             const code =
                 error instanceof Error ? error.message : "DRAFT_SAVE_FAILED";
-            await screenshot(page, "soundon-draft-error").catch(() => undefined);
+            const evidence = await errorEvidence(page);
             req.log.warn({ code }, "SoundOn draft creation failed");
             return reply
                 .code(code.includes("DANGEROUS") ? 403 : 501)
-                .send({ success: false, error: code });
+                .send({
+                    success: false,
+                    error: evidence.messages.length ? `${code} || Pesan SoundOn: ${evidence.messages.join(" | ")}` : code,
+                    screenshot_base64: evidence.screenshot,
+                });
         }
     } finally {
         activeJobContexts.delete(id);
@@ -847,7 +855,7 @@ app.post("/v1/soundon/drafts/publish", async (req, reply) => {
         }
         if (matchesSelected(match)) {
             reportProgress(85,'Publish SoundOn sudah terkonfirmasi');
-            return {success:true,data:{published:true,status:match!.status,progress:getPublishProgress(body.progress_id)}};
+            return {success:true,data:{published:true,status:match!.status,release_url:match!.release_url,progress:getPublishProgress(body.progress_id)}};
         }
         reportProgress(20,'Membuka daftar Draft SoundOn');
         const storedEditor=draftReferenceFromUrl(target.href,new URL(baseUrl('soundon')).origin);
@@ -889,7 +897,7 @@ app.post("/v1/soundon/drafts/publish", async (req, reply) => {
             throw new Error('SOUNDON_PUBLISH_NOT_CONFIRMED: Next '+receipt.nextClicks+'/3 dan Submit telah diklik, tetapi penerimaan belum terkonfirmasi. CMS belum diubah. Hasil All releases='+JSON.stringify(rows));
         }
         reportProgress(85,'Publish SoundOn terkonfirmasi');
-        return {success:true,data:{published:true,status:match!.status,progress:getPublishProgress(body.progress_id)}};
+        return {success:true,data:{published:true,status:match!.status,release_url:match!.release_url,progress:getPublishProgress(body.progress_id)}};
     } catch (error) {
         return reply.code(422).send({success:false,error:error instanceof Error ? error.message : 'SOUNDON_PUBLISH_FAILED',data:{progress:getPublishProgress(body.progress_id)}});
     } finally { await closeContext(browser); }
@@ -1673,6 +1681,28 @@ app.post("/v1/jobs/cancel-all", async () => {
     await Promise.allSettled(contexts.map((context) => closeContext(context)));
     return { success: true, data: { cancelled_contexts: contexts.length } };
 });
+// SoundOn's own validation texts (red field errors, toasts) plus a full-page screenshot, so the operator sees what SoundOn complained about.
+async function errorEvidence(page: any): Promise<{ messages: string[]; screenshot?: string }> {
+    const messages: string[] = await page.evaluate(() => {
+        const selector = '.semi-form-field-error-message, .semi-input-wrapper-error, [class*="error-message"], [class*="errorMessage"], .semi-toast-content, .semi-notification-notice-content, [role="alert"]';
+        const found: string[] = [];
+        for (const el of Array.from(document.querySelectorAll(selector)) as HTMLElement[]) {
+            const text = (el.innerText || '').replace(/\s+/g, ' ').trim();
+            if (!text || text.length > 300 || !el.getClientRects().length) continue;
+            const label = (el.closest('.semi-form-field') as HTMLElement | null)?.querySelector('label')?.textContent?.replace(/\s+/g, ' ').replace(/\*/g, '').trim();
+            found.push(label && !text.includes(label) ? `${label}: ${text}` : text);
+        }
+        return [...new Set(found)].slice(0, 12);
+    }).catch(() => []);
+    let image: string | undefined;
+    try {
+        const { readFile } = await import("node:fs/promises");
+        const path = await screenshot(page, "soundon-draft-error");
+        const bytes = await readFile(path);
+        if (bytes.length < 8_000_000) image = bytes.toString("base64");
+    } catch { /* evidence is best effort */ }
+    return { messages, screenshot: image };
+}
 async function screenshot(page: any, prefix: string): Promise<string> {
     const { mkdir } = await import("node:fs/promises");
     const { resolve } = await import("node:path");

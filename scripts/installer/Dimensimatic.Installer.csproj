@@ -2,13 +2,14 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
-    <AssemblyName>Dimensimatic-Setup</AssemblyName><Version>1.1.114</Version>
+    <AssemblyName>Dimensimatic-Setup</AssemblyName><Version>1.1.134</Version>
     <ApplicationIcon>..\assets\dimensimatic-icon.ico</ApplicationIcon><Product>DimensiMatic Setup</Product><Title>DimensiMatic Setup</Title><Company>Dimensi Suara</Company>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="payload.7z" LogicalName="Dimensimatic.payload.7z" />
     <EmbeddedResource Include="7z.exe" LogicalName="Dimensimatic.7z.exe" />
     <EmbeddedResource Include="7z.dll" LogicalName="Dimensimatic.7z.dll" />
+    <EmbeddedResource Include="redist\vc_redist.x64.exe" LogicalName="Dimensimatic.vc_redist.x64.exe" />
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 </Project>

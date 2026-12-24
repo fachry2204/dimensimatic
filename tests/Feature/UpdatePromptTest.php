@@ -94,6 +94,7 @@ class UpdatePromptTest extends TestCase
     public function test_running_worker_blocks_installer_and_leaves_scheduling_disabled(): void
     {
         $this->admin();
+        \Illuminate\Support\Sleep::fake();
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         $this->assertIsResource($socket);
         config(['automation.worker_url' => 'http://'.stream_socket_get_name($socket, false)]);
@@ -142,6 +143,7 @@ class UpdatePromptTest extends TestCase
         $publish = PublishRelease::create(['draft_id' => 'update-test', 'draft_url' => 'https://example.test/draft', 'title' => 'Test', 'artist' => 'Test', 'status' => 'publishing']);
         foreach (['release-automation', 'status-checks', 'cms-verification', 'default'] as $queue) DB::table('jobs')->insert(['queue' => $queue, 'payload' => '{}', 'attempts' => 0, 'available_at' => time(), 'created_at' => time()]);
         app(StopWorkForUpdate::class)->handle();
+        $this->assertTrue(\Illuminate\Support\Facades\Cache::get(StopWorkForUpdate::RESUME_KEY));
         $this->assertFalse(AutomationSetting::current()->automatic_run_enabled);
         $this->assertSame('stopped', $run->fresh()->status->value);
         $this->assertSame('stopped', $job->fresh()->status->value);
