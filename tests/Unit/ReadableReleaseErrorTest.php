@@ -26,6 +26,7 @@ class ReadableReleaseErrorTest extends TestCase
         $result = ReadableReleaseError::explain(null, 'SOUNDFRESH_UI_CHANGED:verify_release_dropdown:buttons=["block Reject Release"]:url=https://dimensisuara.id/admin/releases/3625');
         $this->assertStringContainsString('belum terkirim', $result['reason']);
         $this->assertStringNotContainsString('verify_release_dropdown', $result['reason']);
+        $this->assertStringContainsString('sudah dikirim', ReadableReleaseError::explain(null, 'SOUNDFRESH_REJECT_NOT_CONFIRMED:status did not persist after reload')['reason']);
     }
 
     public function test_soundon_name_validation_is_not_reported_as_missing_profile(): void

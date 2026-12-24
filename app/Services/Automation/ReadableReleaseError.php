@@ -41,6 +41,13 @@ final class ReadableReleaseError
                 'action' => 'Tekan Retry untuk melanjutkan Review Release, memilih aggregator SoundOn, dan mengonfirmasi status. Draft SoundOn yang sudah ada digunakan kembali tanpa upload ulang.',
             ];
         }
+        if (preg_match('/SOUNDFRESH_(?:REJECT|VERIFY)_NOT_CONFIRMED/', $message)) {
+            return [
+                'title' => 'Status CMS belum terkonfirmasi',
+                'reason' => \App\Support\SystemBranding::text('Perubahan sudah dikirim, tetapi status baru belum terlihat di halaman Dimensi Suara.'),
+                'action' => \App\Support\SystemBranding::text('Buka rilisan di Dimensi Suara untuk melihat statusnya, lalu klik Gagal untuk memeriksa ulang.'),
+            ];
+        }
         if (str_contains($message, 'SOUNDFRESH_UI_CHANGED')) {
             return [
                 'title' => 'Tombol atau form CMS tidak ditemukan',

@@ -1,7 +1,9 @@
 import type { Locator, Page } from "playwright";
-import { isUploading } from "./upload-release.js";
+import { cmsStatus, isUploading } from "./upload-release.js";
 
 async function isRejected(page: Page): Promise<boolean> {
+    const status = await cmsStatus(page);
+    if (status) return /^(?:Rejected|Ditolak)$/i.test(status);
     if (await isUploading(page)) return false;
     // The CMS keeps a visibility:hidden status legend containing "Rejected" on every release page.
     return page.getByText(/^(?:Rejected|Release rejected|Ditolak|Rilisan ditolak)$/i).filter({ visible: true }).evaluateAll(elements =>
@@ -106,5 +108,5 @@ export async function rejectSoundfreshRelease(page: Page, reason: string, timeou
     // Submitting can also redirect to another page, so open the release again rather than reload.
     if (page.url() === releaseUrl) await waitForRejection(page, timeout);
     await page.goto(releaseUrl, { waitUntil: 'domcontentloaded', timeout });
-    if (!await waitForRejection(page, timeout)) throw new Error('SOUNDFRESH_REJECT_NOT_CONFIRMED:status did not persist after reload');
+    if (!await waitForRejection(page, timeout)) throw new Error(`SOUNDFRESH_REJECT_NOT_CONFIRMED:status did not persist after reload:status=${await cmsStatus(page)}`);
 }

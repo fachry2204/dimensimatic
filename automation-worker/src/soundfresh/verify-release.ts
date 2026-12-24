@@ -1,10 +1,11 @@
 import type { Locator, Page } from "playwright";
-import { isUploading } from "./upload-release.js";
+import { cmsStatus, isUploading } from "./upload-release.js";
 
 export type VerifyReleaseIdentifiers = { upc: string; isrcs: string[] };
 
 async function persistedIdentifiers(page: Page, identifiers: VerifyReleaseIdentifiers): Promise<boolean> {
-    const verified = await page.getByText(/^\s*(?:verified|published|released|live|approved|release verified)\s*$/i)
+    const status = await cmsStatus(page);
+    const verified = status ? /^(?:verified|published|released|live|approved)$/i.test(status) : await page.getByText(/^\s*(?:verified|published|released|live|approved|release verified)\s*$/i)
         .filter({ visible: true }).evaluateAll(nodes => nodes.some(node =>
             !node.closest('nav, aside, a, button, select, label, [role="dialog"], dialog, .modal.show'),
         )).catch(() => false);
@@ -171,5 +172,5 @@ export async function verifySoundfreshRelease(
     // Only the release page opened again proves the CMS saved it.
     await waitForVerification(page, identifiers, timeout, releaseUrl);
     await page.goto(releaseUrl, { waitUntil: 'domcontentloaded', timeout });
-    if (!await waitForVerification(page, identifiers, timeout, releaseUrl)) throw new Error('SOUNDFRESH_VERIFY_NOT_CONFIRMED:status or identifiers did not persist after reload');
+    if (!await waitForVerification(page, identifiers, timeout, releaseUrl)) throw new Error('SOUNDFRESH_VERIFY_NOT_CONFIRMED:status or identifiers did not persist after reload:status=' + await cmsStatus(page));
 }

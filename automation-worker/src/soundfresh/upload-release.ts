@@ -6,7 +6,17 @@ async function assertCmsSession(page: Page): Promise<void> {
         throw new Error('AUTH_SESSION_EXPIRED: Sesi Dimensi Suara berakhir saat Upload Release.');
     }
 }
+/**
+ * The release's own status badge, or null on layouts without it. A rejected release also shows
+ * "Previous Status: Upload DSP", so status words elsewhere on the page are not the current status.
+ */
+export async function cmsStatus(page: Page): Promise<string | null> {
+    return page.locator('.album-status').filter({visible:true}).allInnerTexts()
+        .then(texts=>texts[0]?.trim() || null).catch(()=>null);
+}
 export async function isUploading(page: Page): Promise<boolean> {
+    const status=await cmsStatus(page);
+    if(status) return /^(?:uploading|upload\s*dsp)$/i.test(status);
     return page.getByText(/^\s*(?:uploading|upload\s*dsp)\s*$/i).filter({visible:true}).evaluateAll(nodes=>nodes.some(node=>
         !node.closest('nav, aside, a, button, select, label, [role="dialog"], dialog, .modal.show'))).catch(()=>false);
 }
