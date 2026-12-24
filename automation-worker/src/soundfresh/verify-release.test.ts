@@ -88,6 +88,39 @@ test('maps every album ISRC by track label even when the modal DOM order differs
     } finally { await page.close(); }
 });
 
+test('verifies through the live CMS page: delayed modal, full POST to the list, collapsed track ISRC', async () => {
+    const page = await browser.newPage();
+    try {
+        let saved: URLSearchParams | null = null;
+        await page.route('https://cms-live.test/**', async route => {
+            const request = route.request();
+            if (request.method() === 'POST') {
+                saved = new URLSearchParams(request.postData() ?? '');
+                await route.fulfill({ contentType: 'text/html', body: `<script>location.replace('/admin/releases')</script>` });
+                return;
+            }
+            if (request.url().endsWith('/admin/releases')) {
+                await route.fulfill({ contentType: 'text/html', body: '<span class="text-danger">14 days overdue</span>' });
+                return;
+            }
+            const field = (n: number) => `<label class="form-label">Track ${n} ISRC - Song ${n}</label><input type="text" name="isrc[${4785 + n}]">`;
+            const track = (n: number) => `<div ${n > 1 ? 'style="display:none"' : ''}><table><tr><td>ISRC</td><td>${saved?.get(`isrc[${4785 + n}]`) ?? '-'}</td></tr></table></div>`;
+            await route.fulfill({ contentType: 'text/html', body: `
+                <button type="button" onclick="openModal()"><i>verified</i> Verify Release</button>
+                <div class="album-status"><span class="badge">${saved ? 'Published' : 'Upload DSP'}</span></div>
+                <p>UPC ${saved?.get('upc') ?? '-'}</p>${track(1)}${track(2)}
+                <div class="modal fade" id="verify-modal" style="display:none"><h5 class="modal-title">Publish Release</h5>
+                    <form id="verify-form" method="POST" action="/verify"><label class="form-label">UPC</label><input type="text" name="upc">${field(1)}${field(2)}</form>
+                    <button type="button">Cancel</button><button type="submit" form="verify-form">Verify Release</button></div>
+                <script>function openModal(){document.body.className='modal-open';
+                    setTimeout(()=>{const m=document.querySelector('#verify-modal');m.style.display='block';m.setAttribute('role','dialog');m.className='modal fade show';},300);}</script>` });
+        });
+        await page.goto('https://cms-live.test/admin/releases/4483');
+        await verifySoundfreshRelease(page, codes, { timeoutMs: 1500 });
+        expect(Object.fromEntries(saved!)).toEqual({ upc: codes.upc, 'isrc[4786]': codes.isrcs[0], 'isrc[4787]': codes.isrcs[1] });
+    } finally { await page.close(); }
+});
+
 test('does not submit a partial album when ISRC count differs from the modal', async () => {
     const page = await browser.newPage();
     try {

@@ -21,6 +21,7 @@ async function waitForRejection(page: Page, timeout: number): Promise<boolean> {
 export async function rejectSoundfreshRelease(page: Page, reason: string, timeout = 20_000): Promise<void> {
     reason = reason.trim();
     if (!reason) throw new Error('REJECTION_REASON_REQUIRED');
+    const releaseUrl = page.url();
     // A previous request may have succeeded before its response was lost.
     if (await isRejected(page)) {
         await page.reload({ waitUntil: 'domcontentloaded', timeout });
@@ -79,9 +80,13 @@ export async function rejectSoundfreshRelease(page: Page, reason: string, timeou
     }
     await rejectButton.click({ timeout: 20_000 });
 
-    let modal: Locator = page.getByRole("dialog").filter({ visible: true }).first();
-    if (!await modal.count()) modal = page.locator('.modal.show:visible, [class*="modal" i]:visible').first();
-    await modal.waitFor({ state: "visible", timeout: 10_000 });
+    // The dialog appears only after the backdrop animation, while <body class="modal-open"> is there
+    // at once. Wait for a real dialog that holds the reason field instead of taking the first match.
+    const modal: Locator = page.locator('dialog, [role="dialog"], .modal.show').filter({ visible: true })
+        .filter({ has: page.locator('textarea, input[name*="reason" i], [role="textbox"]') }).last();
+    await modal.waitFor({ state: "visible", timeout }).catch(() => {
+        throw new Error(`SOUNDFRESH_UI_CHANGED:reject_dialog:url=${page.url()}`);
+    });
 
     let reasonInput = modal.getByRole("textbox").filter({ visible: true }).first();
     if (!await reasonInput.count()) reasonInput = modal.locator('textarea:visible, input[name*="reason" i]:visible').first();
@@ -98,7 +103,8 @@ export async function rejectSoundfreshRelease(page: Page, reason: string, timeou
         throw new Error(`SOUNDFRESH_REJECT_FAILED:${error || "rejection dialog remained open"}`);
     }
     // The CMS may save without refreshing the badge; only the reloaded page is proof.
-    await waitForRejection(page, timeout);
-    await page.reload({ waitUntil: 'domcontentloaded', timeout });
+    // Submitting can also redirect to another page, so open the release again rather than reload.
+    if (page.url() === releaseUrl) await waitForRejection(page, timeout);
+    await page.goto(releaseUrl, { waitUntil: 'domcontentloaded', timeout });
     if (!await waitForRejection(page, timeout)) throw new Error('SOUNDFRESH_REJECT_NOT_CONFIRMED:status did not persist after reload');
 }

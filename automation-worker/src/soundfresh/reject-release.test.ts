@@ -59,44 +59,48 @@ for (const rollback of [false, true]) test(`does not report success when CMS ${r
     } finally { await page.close(); }
 });
 
-// Markup copied from the live dimensisuara.id release page.
-for (const mode of ['refreshes', 'needs reload', 'fails'] as const) test(`rejects through the live CMS markup when saving ${mode}`, async () => {
+// Markup and timing copied from the live dimensisuara.id release page: Bootstrap marks <body> with
+// "modal-open" at once, shows the dialog after the backdrop animation, and the form does a full POST.
+for (const mode of ['back to the release', 'to the release list', 'but nothing is saved'] as const) test(`rejects through the live CMS page when it redirects ${mode}`, async () => {
     const page = await browser.newPage();
     try {
         let rejected = false;
         const reasons: string[] = [];
         await page.route('https://cms-live.test/**', async route => {
-            if (route.request().method() === 'POST') {
-                reasons.push(new URLSearchParams(route.request().postData() ?? '').get('reason') ?? '');
-                rejected = mode !== 'fails';
-                await route.fulfill({ body: 'ok' });
+            const request = route.request();
+            if (request.method() === 'POST') {
+                reasons.push(new URLSearchParams(request.postData() ?? '').get('reason') ?? '');
+                rejected = mode !== 'but nothing is saved';
+                const target = mode === 'to the release list' ? '/admin/releases' : '/admin/releases/4483';
+                await route.fulfill({ contentType: 'text/html', body: `<script>location.replace('${target}')</script>` });
+                return;
+            }
+            if (request.url().endsWith('/admin/releases')) {
+                await route.fulfill({ contentType: 'text/html', body: '<ul><li><a>Rejected (3)</a></li></ul><span class="text-danger">14 days overdue</span>' });
                 return;
             }
             await route.fulfill({ contentType: 'text/html', body: `
+                <style>.modal{display:none}</style>
                 <button type="button" onclick="window.verifyClicked=true"><i>verified</i> Verify Release</button>
-                ${rejected ? '' : `<button type="button" onclick="document.querySelector('#reject-modal').className='modal fade show'"><i>block</i> Reject Release</button>`}
-                <div style="display:none"><button class="dropdown-item">Reject Release</button></div>
+                ${rejected ? '' : `<button type="button" onclick="openModal()"><i>block</i> Reject Release</button>`}
+                <div style="display:none"><button class="dropdown-item text-danger">Reject Release</button></div>
                 <div class="album-status"><span class="badge">${rejected ? 'Rejected' : 'Upload DSP'}</span></div>
                 <div class="offcanvas" style="visibility:hidden"><table><tr><td><span class="badge">Rejected</span></td></tr></table></div>
-                <style>.modal{display:none}.modal.show{display:block}</style>
                 <div class="modal fade" id="reject-modal"><div class="modal-dialog"><div class="modal-content">
                     <h5 class="modal-title">Reject Release</h5><a data-bs-dismiss="modal"><i>close</i></a>
-                    <form id="reject-form"><textarea name="reason" required></textarea></form>
+                    <form id="reject-form" method="POST" action="/admin/releases/4483/reject"><textarea name="reason" required></textarea></form>
                     <button type="button">Cancel</button><button type="submit" form="reject-form">Reject Release</button>
                 </div></div></div>
-                <script>document.querySelector('#reject-form').onsubmit=async event=>{
-                    event.preventDefault();
-                    await fetch('/reject',{method:'POST',body:new URLSearchParams(new FormData(event.target))});
-                    document.querySelector('#reject-modal').className='modal fade';
-                    if(${mode === 'refreshes'}) location.reload();
-                    if(${mode === 'fails'}) document.querySelector('.album-status').textContent='';
-                };</script>` });
+                <script>function openModal(){
+                    document.body.className='sf-app pace-done modal-open';
+                    setTimeout(()=>{const m=document.querySelector('#reject-modal');m.style.display='block';m.setAttribute('role','dialog');m.className='modal fade show';},300);
+                }</script>` });
         });
-        await page.goto('https://cms-live.test/admin/releases/3625');
-        const run = rejectSoundfreshRelease(page, 'UPC: already used', 1000);
-        if (mode === 'fails') await expect(run).rejects.toThrow('SOUNDFRESH_REJECT_NOT_CONFIRMED');
+        await page.goto('https://cms-live.test/admin/releases/4483');
+        const run = rejectSoundfreshRelease(page, 'Audio: Suspected unauthorized use', 1500);
+        if (mode === 'but nothing is saved') await expect(run).rejects.toThrow('SOUNDFRESH_REJECT_NOT_CONFIRMED');
         else await run;
-        expect(reasons).toEqual(['UPC: already used']);
+        expect(reasons).toEqual(['Audio: Suspected unauthorized use']);
         expect(await page.evaluate(() => (window as any).verifyClicked)).toBeUndefined();
     } finally { await page.close(); }
 });
