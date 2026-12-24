@@ -7,6 +7,13 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
 
+// PHP's built-in server leaves environment variables out of $_SERVER, and Symfony Process only
+// passes on variables it finds there. Without SystemRoot, taskkill, tasklist and PowerShell all fail,
+// so Stop and in-app updates could never end a worker. HTTP_* is skipped: it would pose as a header.
+if (PHP_SAPI === 'cli-server') {
+    $_SERVER += array_filter(getenv(), static fn (string $name): bool => stripos($name, 'HTTP_') !== 0, ARRAY_FILTER_USE_KEY);
+}
+
 // Windows cannot reliably use the PowerShell host on this machine.  When the
 // local dashboard starts a queue worker it invokes this existing bootstrap as
 // a detached CLI supervisor that owns the worker PID for its full lifetime.
