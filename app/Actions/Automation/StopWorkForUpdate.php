@@ -14,11 +14,15 @@ use RuntimeException;
 
 class StopWorkForUpdate
 {
+    /** Set while an update keeps the schedule off; the next app start turns it on again. */
+    public const RESUME_KEY = 'automatic-run-resume-after-update';
+
     public function handle(): void
     {
         // Share the scheduler's cycle lock before stopping its consumers, so a
         // scheduled tick cannot enqueue new work between shutdown and backup.
         Cache::lock('automation:automatic-cycle', 120)->block(90, function (): void {
+            if (AutomationSetting::current()->automatic_run_enabled) Cache::forever(self::RESUME_KEY, true);
             AutomationSetting::current()->update(['automatic_run_enabled' => false]);
             // Windows can keep a killed worker's port and lock for a moment, so check again before giving up.
             for ($attempt = 1; ; $attempt++) {

@@ -45,7 +45,8 @@
             <header class="panel-header">
                 <div>
                     <h2 class="panel-title">Otomatis Berjalan</h2>
-                    <p class="panel-copy">Jika aktif, sistem otomatis mengambil rilisan pending, memeriksa status Uploading, serta mengambil dan mempublish Under Review lalu menjalankan Upload Release ke CMS sesuai interval dan jam kerja. Rilisan gagal atau duplikat tetap memerlukan pemeriksaan operator.</p>
+                    <p class="panel-copy">Jika aktif, setiap siklus berjalan berurutan: mengambil rilisan pending, submit rilisan Under Review, lalu cek status rilisan, sesuai interval dan jam kerja. Rilisan gagal atau duplikat tetap memerlukan pemeriksaan operator.</p>
+                    @if ($automaticStatus)<p class="panel-copy" role="status" wire:poll.30s><strong>Status jadwal:</strong> {{ $automaticStatus }}</p>@endif
                 </div>
                 <span class="badge {{ $automaticRunEnabled ? 'badge--success' : 'badge--warning' }}">{{ $automaticRunEnabled ? 'Aktif' : 'Nonaktif' }}</span>
             </header>

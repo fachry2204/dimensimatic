@@ -143,6 +143,7 @@ class UpdatePromptTest extends TestCase
         $publish = PublishRelease::create(['draft_id' => 'update-test', 'draft_url' => 'https://example.test/draft', 'title' => 'Test', 'artist' => 'Test', 'status' => 'publishing']);
         foreach (['release-automation', 'status-checks', 'cms-verification', 'default'] as $queue) DB::table('jobs')->insert(['queue' => $queue, 'payload' => '{}', 'attempts' => 0, 'available_at' => time(), 'created_at' => time()]);
         app(StopWorkForUpdate::class)->handle();
+        $this->assertTrue(\Illuminate\Support\Facades\Cache::get(StopWorkForUpdate::RESUME_KEY));
         $this->assertFalse(AutomationSetting::current()->automatic_run_enabled);
         $this->assertSame('stopped', $run->fresh()->status->value);
         $this->assertSame('stopped', $job->fresh()->status->value);
