@@ -1,5 +1,6 @@
 import { advanceDraftPage } from "./publish-release.js";
 import type { Locator, Page, Request } from "playwright";
+import { translateReason } from "./translate-reason.js";
 
 export type SoundOnReleaseStatus = "under_review" | "delivery" | "approved" | "not_approved" | "live";
 export type ReleaseStatusLookup = { key: string; title: string; artist: string };
@@ -105,7 +106,8 @@ async function inspectDetails(page: Page, candidate: Locator, url: string, rejec
             elements.map((element) => (element as HTMLInputElement).value || element.getAttribute("value") || "").join("\n"),
         ).catch(() => "");
         const combined = `${text}\n${inputs}`;
-        const scopedReason = readRejection ? await rejectionReasonFrom(scope.page()) : null;
+        const originalReason = readRejection ? await rejectionReasonFrom(scope.page()) : null;
+        const scopedReason = originalReason && await translateReason(scope.page(), originalReason);
         return {
             ...identifiers(combined),
             reason: readRejection ? scopedReason ?? parseRejectionReason(combined) : null,
