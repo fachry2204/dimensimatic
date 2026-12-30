@@ -22,6 +22,9 @@ final class PublishSoundOnRelease implements ShouldQueue
     public int $tries = 1;
     public int $timeout = 2700;
 
+    /** Placeholder used when no exact SoundOn draft link is stored. */
+    public const DEFAULT_DRAFT_URL = 'https://www.soundon.global/library/list';
+
     public function __construct(public readonly string $publishReleaseId)
     {
         $this->onQueue('cms-verification');
@@ -66,6 +69,16 @@ final class PublishSoundOnRelease implements ShouldQueue
                         if (($result['published'] ?? false) !== true) {
                             throw new RuntimeException('SOUNDON_CONNECTION_LOST: Koneksi worker terputus dan status publish belum terkonfirmasi. Submit tidak diulang otomatis. Periksa rilisan di SoundOn lalu coba lagi.', 0, $error);
                         }
+                    } elseif (str_contains($error->getMessage(), 'SOUNDON_PUBLISH_NOT_CONFIRMED')) {
+                        // Submit was clicked, but SoundOn's list had not shown the release yet.
+                        // Re-read it without submitting again; a missing release still fails.
+                        $item->update(['progress_message' => 'Submit terkirim; memeriksa ulang penerimaan SoundOn']);
+                        try {
+                            $result = $worker->reconcileSoundOnPublish($item->draft_id, $item->title, $item->artist, $account->session_state_encrypted);
+                        } catch (Throwable) {
+                            $result = [];
+                        }
+                        if (($result['published'] ?? false) !== true) throw $error;
                     } else {
                         if (! str_contains($error->getMessage(), 'AUTH_SESSION_EXPIRED')) throw $error;
                         // The SPA can redirect after initial validation. Refresh once;
@@ -82,7 +95,8 @@ final class PublishSoundOnRelease implements ShouldQueue
                 if (($result['published'] ?? false) !== true) {
                     throw new RuntimeException('SoundOn belum mengonfirmasi publish. Status CMS belum diubah.');
                 }
-                $item->update(['soundon_published_at' => now(), 'progress_percent' => 85, 'progress_message' => 'Publish SoundOn terkonfirmasi']);
+                $item->update(['soundon_published_at' => now(), 'soundon_release_url' => $result['release_url'] ?? $item->soundon_release_url, 'progress_percent' => 85, 'progress_message' => 'Publish SoundOn terkonfirmasi']);
+                \App\Models\SoundOnLink::remember($item->cms_release_id, ['release_url' => $result['release_url'] ?? null]);
             }
             $item->update(['status' => 'updating_cms', 'error' => null, 'progress_percent' => 90, 'progress_message' => 'Menjalankan Upload Release dan memeriksa status CMS']);
             $account = $sessions->ensure(Platform::Soundfresh);
@@ -93,9 +107,12 @@ final class PublishSoundOnRelease implements ShouldQueue
             if (($result['status'] ?? null) !== 'uploading') {
                 throw new RuntimeException('CMS belum mengonfirmasi Upload Release.');
             }
-            $item->update(['status' => 'success', 'cms_uploaded_at' => now(), 'error' => null, 'progress_percent' => 100, 'progress_message' => 'Selesai: SoundOn dan CMS berhasil']);
+            // The release is now in CMS rilis, so the draft link is no longer needed.
+            // The submitted SoundOn link stays in soundon_release_url for searching.
+            $item->update(['status' => 'success', 'cms_uploaded_at' => now(), 'error' => null, 'draft_url' => self::DEFAULT_DRAFT_URL, 'progress_percent' => 100, 'progress_message' => 'Selesai: SoundOn dan CMS berhasil']);
+            \App\Models\SoundOnLink::forgetRelease($item->cms_release_id);
             ReleaseJob::query()->where('soundfresh_release_id', $item->cms_release_id)
-                ->where('soundfresh_workflow_status', 'under_review')->update(['soundfresh_workflow_status' => 'uploading']);
+                ->where('soundfresh_workflow_status', 'under_review')->update(['soundfresh_workflow_status' => 'uploading', 'soundon_draft_url' => null]);
         } catch (Throwable $error) {
             report($error);
             $item->refresh();

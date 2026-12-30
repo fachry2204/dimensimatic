@@ -294,7 +294,9 @@ final class ProcessReleaseJob implements ShouldQueue
             $rawError = $e instanceof ValidationException
                 ? collect($e->errors())->flatten()->implode(' ')
                 : $e->getMessage();
-            $message = $this->humanErrorMessage($classification['code'], $rawError);
+            // Keep the screenshot marker intact: humanErrorMessage() truncates long text.
+            $screenshotMarker = preg_match('/\s*\[screenshot:[0-9a-f-]{36}\]/', $rawError, $marker) ? $marker[0] : '';
+            $message = $this->humanErrorMessage($classification['code'], str_replace($screenshotMarker, '', $rawError)).$screenshotMarker;
             if ($classification['disposition'] === 'needs_attention') {
                 $job->update(['status' => ReleaseJobStatus::NeedsAttention, 'error_code' => $classification['code'], 'error_message' => $message]);
                 $this->event($job, 'release_needs_attention', $message);

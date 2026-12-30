@@ -26,12 +26,33 @@ final class ReadableReleaseError
     public static function explain(?string $code, ?string $message): array
     {
         $message = (string) $message;
+        if (preg_match('/Pesan SoundOn:\s*(.+?)(?=\s*\[screenshot:|\s+Antrean dilanjutkan|\s*$)/su', $message, $soundOn)) {
+            return [
+                'title' => 'SoundOn menolak isian form',
+                'reason' => 'Pesan dari SoundOn: '.trim($soundOn[1]),
+                'action' => 'Perbaiki isian yang ditunjukkan SoundOn (lihat tangkapan layar pada Detail), lalu tekan Retry.',
+            ];
+        }
         if ($code === 'CMS_REVIEW_FAILED' || str_contains(strtoupper($message), 'SOUNDFRESH_REVIEW_')
             || str_contains(strtoupper($message), 'SOUNDFRESH_UI_CHANGED:REVIEW_RELEASE')) {
             return [
                 'title' => 'Draft SoundOn tersimpan; review CMS belum selesai',
                 'reason' => \App\Support\SystemBranding::text('Draft sudah tersimpan di SoundOn, tetapi status Under Review di Dimensi Suara belum terkonfirmasi.'),
                 'action' => 'Tekan Retry untuk melanjutkan Review Release, memilih aggregator SoundOn, dan mengonfirmasi status. Draft SoundOn yang sudah ada digunakan kembali tanpa upload ulang.',
+            ];
+        }
+        if (preg_match('/SOUNDFRESH_(?:REJECT|VERIFY)_NOT_CONFIRMED/', $message)) {
+            return [
+                'title' => 'Status CMS belum terkonfirmasi',
+                'reason' => \App\Support\SystemBranding::text('Perubahan sudah dikirim, tetapi status baru belum terlihat di halaman Dimensi Suara.'),
+                'action' => \App\Support\SystemBranding::text('Buka rilisan di Dimensi Suara untuk melihat statusnya, lalu klik Gagal untuk memeriksa ulang.'),
+            ];
+        }
+        if (str_contains($message, 'SOUNDFRESH_UI_CHANGED')) {
+            return [
+                'title' => 'Tombol atau form CMS tidak ditemukan',
+                'reason' => \App\Support\SystemBranding::text('Sistem tidak menemukan tombol atau form yang diperlukan di halaman Dimensi Suara, jadi perubahan status belum terkirim.'),
+                'action' => 'Coba kirim lagi. Jika tetap gagal, kirimkan detail teknis di bawah ini.',
             ];
         }
         if ($code === 'SOUNDON_CONTRIBUTOR_NOT_PERSISTED'

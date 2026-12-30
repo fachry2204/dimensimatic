@@ -118,4 +118,29 @@ class WindowsLauncherTest extends TestCase
             fclose($holder);
         }
     }
+
+    public function test_worker_liveness_uses_tasklist_without_powershell_or_wmic(): void
+    {
+        if (PHP_OS_FAMILY !== 'Windows') $this->markTestSkipped('Windows launcher');
+        $method = new \ReflectionMethod(LocalSystemManager::class, 'windowsPidIsOurs');
+        $manager = app(LocalSystemManager::class);
+        $this->assertTrue($method->invoke($manager, getmypid(), 'php.exe'));
+        $this->assertFalse($method->invoke($manager, 99999999, 'php.exe'));
+        $this->assertFalse($method->invoke($manager, getmypid(), 'node.exe'));
+    }
+
+    public function test_held_runner_lock_counts_as_a_live_queue_owner(): void
+    {
+        $pidFile = storage_path('app/zz-lock-test.pid');
+        $manager = app(\App\Services\Automation\LocalSystemManager::class);
+        $held = new \ReflectionMethod($manager, 'queueLockHeld');
+        $held->setAccessible(true);
+        $this->assertFalse($held->invoke($manager, $pidFile));
+
+        $handle = fopen($pidFile.'.lock', 'c');
+        flock($handle, LOCK_EX | LOCK_NB);
+        $this->assertTrue($held->invoke($manager, $pidFile));
+        fclose($handle);
+        @unlink($pidFile.'.lock');
+    }
 }

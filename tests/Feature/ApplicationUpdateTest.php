@@ -36,6 +36,21 @@ final class ApplicationUpdateTest extends TestCase
             ->assertSee('GitHub membatasi atau menolak akses update');
     }
 
+    public function test_rate_limited_api_falls_back_to_the_public_release_page(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $page = 'https://github.com/fachry2204/dimensimatic/releases';
+        $exe = "{$page}/download/v99.0.0/Dimensimatic-Setup-v99.0.0.exe";
+        Http::fake([
+            'https://api.github.com/*' => Http::response(['message' => 'API rate limit exceeded'], 403),
+            "{$page}/latest" => Http::response('', 302, ['Location' => "{$page}/tag/v99.0.0"]),
+            "{$exe}.sha256" => Http::response(str_repeat('a', 64)." *Dimensimatic-Setup-v99.0.0.exe\n"),
+        ]);
+        Livewire::test(ApplicationUpdate::class)->call('checkForUpdate')
+            ->assertSet('updateAvailable', true)->assertSet('latestVersion', '99.0.0')
+            ->assertSet('installerUrl', $exe)->assertSet('installerSha256', str_repeat('a', 64));
+    }
+
     public function test_default_update_feed_uses_dimensimatic_when_environment_value_is_empty(): void
     {
         $environment = \Illuminate\Support\Env::getRepository();
@@ -152,6 +167,17 @@ final class ApplicationUpdateTest extends TestCase
         $this->assertStringContainsString('ArgumentList.Add("--silent-update")', $desktopSource);
         $this->assertStringContainsString('ArgumentList.Add("--detached")', $desktopSource);
         $this->assertStringContainsString('BeginInvoke(Close)', $desktopSource);
+    }
+
+    public function test_installer_never_kills_the_desktop_tree_it_was_started_from(): void
+    {
+        $source = file_get_contents(base_path('scripts/installer/Program.cs'));
+        $hostShutdown = strstr(strstr($source, 'private static async Task StopRunningApplication'), 'private static async Task StopOwnedRuntimeProcesses', true)
+            .strstr(strstr($source, 'private static async Task WaitOrKill'), 'private static string[] LockedFiles', true);
+
+        $this->assertStringContainsString('process.Kill();', $hostShutdown);
+        $this->assertStringNotContainsString('Kill(entireProcessTree', $hostShutdown);
+        $this->assertStringContainsString('Path.Combine(target, "Dimensimatic.exe"),', $source);
     }
 
     public function test_installer_schedules_downloaded_executable_for_deletion(): void

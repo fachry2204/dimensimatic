@@ -21,7 +21,7 @@ final class VerifySoundfreshReleaseIdentifiers implements ShouldQueue
 
     public function __construct(public readonly string $releaseJobId)
     {
-        $this->onQueue('cms-verification');
+        $this->onQueue('identifier-updates');
     }
 
     public function handle(PlaywrightClient $worker, SessionManager $sessions): void

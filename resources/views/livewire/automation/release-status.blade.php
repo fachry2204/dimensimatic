@@ -180,13 +180,13 @@
                                     <p class="mt-1 text-[11px] text-slate-400">{{ $checkStatus === 'checking' ? 'Mencari '.$title.' di Aggregator' : 'Menunggu giliran pemeriksaan' }}</p>
                                 @endif
                                 @if($verifyStatus === 'success')
-                                    <p class="mt-2 text-xs text-emerald-700">CMS: Verify Release berhasil</p>
+                                    <p class="mt-2 text-xs text-emerald-700">CMS: Verify Release berhasil{{ $job->soundfresh_verified_at ? ' · '.$job->soundfresh_verified_at->diffForHumans() : '' }}. Rilisan sudah keluar dari tab Uploading.</p>
                                 @elseif($verifyStatus === 'sending')
                                     <p class="mt-2 text-xs text-indigo-600">CMS: antrean pengiriman / Verify Release berjalan</p>
                                 @elseif($verifyStatus === 'rejecting')
                                     <p class="mt-2 text-xs text-indigo-600">CMS: Reject Release otomatis sedang dikirim</p>
                                 @elseif($verifyStatus === 'rejected')
-                                    <p class="mt-2 text-xs text-red-600">CMS: Reject Release berhasil</p>
+                                    <p class="mt-2 text-xs text-red-600">CMS: Reject Release berhasil{{ $job->soundfresh_rejected_at ? ' · '.$job->soundfresh_rejected_at->diffForHumans() : '' }}. Rilisan sudah keluar dari tab Uploading.</p>
                                 @elseif($verifyStatus === 'failed')
                                     <p class="mt-2 text-xs text-red-600">CMS: pengiriman gagal</p>
                                 @elseif($canVerify)
@@ -196,7 +196,7 @@
                             </td>
                             <td>
                                 <div class="release-status-actions">
-                                    <button type="button" wire:click="checkSoundOnStatus('{{ $job->id }}')" wire:loading.attr="disabled" wire:target="checkSoundOnStatus('{{ $job->id }}')" class="secondary-button release-status-action release-status-action--check" @disabled(in_array($checkStatus, ['queued', 'checking'], true))>
+                                    <button type="button" wire:click="checkSoundOnStatus('{{ $job->id }}')" wire:loading.attr="disabled" wire:target="checkSoundOnStatus('{{ $job->id }}')" class="secondary-button release-status-action release-status-action--check" @disabled(in_array($checkStatus, ['queued', 'checking'], true) || in_array($job->soundfresh_workflow_status, ['verified', 'rejected'], true))>
                                         <span wire:loading.remove wire:target="checkSoundOnStatus('{{ $job->id }}')">{{ $checkStatus === 'checking' ? 'Sedang diperiksa...' : ($checkStatus === 'queued' ? 'Menunggu pemeriksaan...' : 'Cek Status Aggregator') }}</span>
                                         <span wire:loading wire:target="checkSoundOnStatus('{{ $job->id }}')">Mengantrekan...</span>
                                     </button>
@@ -208,12 +208,10 @@
                                         <button type="button" wire:click="openRejectInSoundfresh('{{ $job->id }}')" class="secondary-button release-status-action release-status-action--failed" title="{{ \App\Support\SystemBranding::text($job->soundfresh_verify_error) }}">
                                             Gagal
                                         </button>
-                                    @elseif($soundOnStatus === 'not_approved' && filled($job->soundon_rejection_reason))
+                                    @elseif($soundOnStatus === 'not_approved')
                                         <button type="button" wire:click="openRejectInSoundfresh('{{ $job->id }}')" class="secondary-button release-status-action release-status-action--failed" title="Masukkan pesan penolakan sebelum dikirim ke {{ $cmsName }}">
                                             Reject di {{ $cmsName }}
                                         </button>
-                                    @elseif($soundOnStatus === 'not_approved')
-                                        <button type="button" class="secondary-button release-status-action release-status-action--disabled" disabled aria-disabled="true" title="Cek status kembali untuk mengambil alasan penolakan">Alasan belum tersedia</button>
                                     @elseif($verifyStatus === 'sending')
                                         <button type="button" class="secondary-button release-status-action release-status-action--disabled" disabled aria-disabled="true" title="Pengiriman UPC dan ISRC ke {{ $cmsName }} sedang berjalan">Mengubah UPC &amp; ISRC...</button>
                                         <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-indigo-100" role="progressbar" aria-label="Mengubah UPC dan ISRC {{ $title }} di {{ $cmsName }}">

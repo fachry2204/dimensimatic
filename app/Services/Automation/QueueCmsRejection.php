@@ -28,9 +28,44 @@ final class QueueCmsRejection
                 return false;
             }
             $job->update(['soundfresh_verify_status' => 'rejecting', 'soundfresh_verify_error' => null]);
-            RejectSoundfreshRelease::dispatch($job->id, $reason)->beforeCommit();
+            RejectSoundfreshRelease::dispatch($job->id, self::message($job, $reason))->beforeCommit();
             return true;
         }, 3);
+    }
+
+    /** The aggregator's short reason, expanded into a clear message for the artist in the CMS. */
+    public static function message(ReleaseJob $job, string $reason): string
+    {
+        $title = trim((string) $job->release_title);
+        $artist = trim((string) $job->artist_name);
+        $release = $title !== '' ? '"'.$title.'"'.($artist !== '' ? ' - '.$artist : '') : 'Rilisan ini';
+
+        return $release.' ditolak pada tahap review distribusi ke platform musik digital.'
+            ."
+
+Alasan penolakan dari tim review:
+".self::withoutAggregator($reason)
+            ."
+
+Mohon perbaiki bagian yang disebutkan di atas, lalu ajukan kembali rilisan ini. Pastikan juga judul, nama artis, genre, tanggal rilis, artwork (cover), dan file audio sudah sesuai dengan pedoman distribusi agar rilisan tidak ditolak kembali."
+            ."
+
+Jika ada pertanyaan, silakan hubungi tim support.";
+    }
+
+    /** The artist has no aggregator account, so advice that names SoundOn is dropped from the reason. */
+    private static function withoutAggregator(string $reason): string
+    {
+        return implode("\n", array_map(function (string $line): string {
+            $line = trim(preg_replace('/\s*\([^()]*SoundOn[^()]*\)/iu', '', $line) ?? $line);
+            $kept = trim(implode(' ', array_filter(preg_split('/(?<=[.!?])\s+/u', $line) ?: [],
+                fn (string $sentence): bool => ! preg_match('/SoundOn|^If you have permission/iu', $sentence))));
+
+            // The only sentence is the reason itself: keep it and take out just the name.
+            return $kept !== '' ? $kept : trim(preg_replace(
+                ['/\b(hubungi|menghubungi|contact)\s+(?:dukungan\s+)?SoundOn/iu', '/\s*\b(?:(?:di|lewat|on|through|via|to)\s+)?SoundOn\b/iu'],
+                ['$1 tim support', ''], $line) ?? $line);
+        }, preg_split('/\R/u', trim($reason)) ?: []));
     }
 
     public function dispatchDetected(): void

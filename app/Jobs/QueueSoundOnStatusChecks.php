@@ -80,13 +80,21 @@ final class QueueSoundOnStatusChecks implements ShouldQueue
                 $known = ReleaseJob::query()->whereIn('soundfresh_release_id', $ids->all())->get()->keyBy('soundfresh_release_id');
                 foreach ($canonicalItems->whereIn('release_id', $ids->all()) as $item) {
                     $job = $known->get((string) $item['release_id']);
+                    // Saved links go away for every released release, even without a local row (rows are emptied at app start).
+                    if (in_array((string) ($item['workflow_status'] ?? ''), ['uploading', 'published', 'released', 'live'], true)) {
+                        \App\Models\PublishRelease::query()->where('cms_release_id', (string) $item['release_id'])->update(['draft_url' => PublishSoundOnRelease::DEFAULT_DRAFT_URL]);
+                        \App\Models\SoundOnLink::forgetRelease((string) $item['release_id']);
+                    }
                     if ($job) {
                         $snapshot = $job->metadata_snapshot_json ?? [];
                         if (filled($item['release_date'] ?? null)) {
                             $snapshot['release_date'] = $item['release_date'];
                         }
+                        $workflow = (string) ($item['workflow_status'] ?? 'unknown');
                         $job->update([
-                            'soundfresh_workflow_status' => (string) ($item['workflow_status'] ?? 'unknown'),
+                            'soundfresh_workflow_status' => $workflow,
+                            // Once Dimensi Suara reports the release as released, its draft link is no longer needed.
+                            'soundon_draft_url' => in_array($workflow, ['uploading', 'published', 'released', 'live'], true) ? null : $job->soundon_draft_url,
                             'metadata_snapshot_json' => $snapshot !== [] ? $snapshot : $job->metadata_snapshot_json,
                         ]);
                     }
@@ -115,6 +123,13 @@ final class QueueSoundOnStatusChecks implements ShouldQueue
                         'soundfresh_workflow_status' => $sourceStatus,
                         'metadata_snapshot_json' => $snapshot !== [] ? $snapshot : $job->metadata_snapshot_json,
                     ]);
+                    // The CMS still lists it as Uploading, so an earlier "success" did not stick. Failed is retried after detection.
+                    if (in_array($job->soundfresh_verify_status, ['success', 'rejected'], true)) {
+                        $job->update([
+                            'soundfresh_verify_status' => 'failed',
+                            'soundfresh_verify_error' => \App\Support\SystemBranding::text('Dimensi Suara masih menampilkan rilisan ini di tab Uploading, jadi perubahan sebelumnya belum tersimpan. Pengiriman diulang otomatis.'),
+                        ]);
+                    }
 
                     return $job->fresh();
                 }

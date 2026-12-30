@@ -50,8 +50,27 @@ class AutomaticCmsRejectionTest extends TestCase
         app(QueueCmsRejection::class)->dispatchDetected();
         Queue::assertPushedOn('cms-verification', RejectSoundfreshRelease::class);
         Queue::assertPushed(RejectSoundfreshRelease::class, 1);
-        Queue::assertPushed(RejectSoundfreshRelease::class, fn ($queued) => $queued->reason === $reason);
+        Queue::assertPushed(RejectSoundfreshRelease::class, fn ($queued) => str_contains($queued->reason, $reason) && str_contains($queued->reason, 'ajukan kembali'));
         $this->assertSame('rejecting', $job->fresh()->soundfresh_verify_status);
+    }
+
+    public function test_reason_sent_to_the_cms_never_names_the_aggregator(): void
+    {
+        $message = QueueCmsRejection::message($this->release(), implode("\n", [
+            'Audio: Dugaan penggunaan sampel tanpa izin. Jika kamu sudah memiliki izin, hubungi SoundOn.',
+            'Audio: Suspected unauthorized remix. If you have permission, contact SoundOn.',
+            'Audio: dugaan cover yang tidak sah (harap hubungi SoundOn jika memiliki izin)',
+            'Kami tidak bisa menerima rilisan album dari akun SoundOn yang dibekukan.',
+            'Hubungi SoundOn jika kamu memiliki izin',
+        ]));
+        $this->assertStringContainsString(implode("\n", [
+            'Audio: Dugaan penggunaan sampel tanpa izin.',
+            'Audio: Suspected unauthorized remix.',
+            'Audio: dugaan cover yang tidak sah',
+            'Kami tidak bisa menerima rilisan album dari akun yang dibekukan.',
+            'Hubungi tim support jika kamu memiliki izin',
+        ]), $message);
+        $this->assertStringNotContainsStringIgnoringCase('soundon', $message);
     }
 
     public function test_missing_reason_is_reported_and_no_rejection_is_sent(): void

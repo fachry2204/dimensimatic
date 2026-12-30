@@ -205,7 +205,10 @@ final class AccountSessions extends Component
             'automatic_run_interval_minutes' => (int) $data['interval'],
             'automatic_run_start_time' => $data['start'],
             'automatic_run_end_time' => $data['end'],
+            // Saving an active schedule starts a cycle now instead of after the previous interval.
+            ...($data['enabled'] ? ['automatic_run_last_started_at' => null] : []),
         ]);
+        \Illuminate\Support\Facades\Cache::forget(\App\Actions\Automation\StopWorkForUpdate::RESUME_KEY);
 
         app(OperatorAudit::class)->record('automatic_run_settings_saved', 'Operator updated automatic automation schedule.', context: [
             'enabled' => (bool) $data['enabled'],
@@ -217,9 +220,9 @@ final class AccountSessions extends Component
         if ($data['enabled']) {
             try {
                 $system = app(\App\Services\Automation\LocalSystemManager::class);
-                $system->start();
                 $system->startAutomaticScheduler();
-                $this->message .= ' Pengambilan rilisan, cek status, serta publish dan Upload Release akan berjalan sesuai interval dan jam kerja.';
+                $system->start();
+                $this->message .= ' Siklus pertama mulai dalam sekitar 1 menit jika masih dalam jam kerja.';
             } catch (\Throwable $error) {
                 report($error);
                 $this->message .= ' Layanan otomatis belum berhasil dinyalakan. Periksa Kelola Worker dan log layanan sebelum melanjutkan.';
@@ -346,6 +349,14 @@ final class AccountSessions extends Component
             }
         }
 
-        return view('livewire.automation.account-sessions', compact('accounts', 'credentialAvailability'));
+        $automaticStatus = null;
+        if (AutomationSetting::current()->automatic_run_enabled) {
+            $tick = \Illuminate\Support\Facades\Cache::get('automatic-run-status');
+            $automaticStatus = $tick && $tick['at'] >= now()->subMinutes(3)->timestamp
+                ? $tick['message']
+                : 'Menunggu penjadwal. Jika tidak berubah dalam 3 menit, klik Simpan jadwal lagi.';
+        }
+
+        return view('livewire.automation.account-sessions', compact('accounts', 'credentialAvailability', 'automaticStatus'));
     }
 }

@@ -1,14 +1,23 @@
 import type { Locator, Page } from "playwright";
+import { cmsStatus, isUploading } from "./upload-release.js";
 
 export type VerifyReleaseIdentifiers = { upc: string; isrcs: string[] };
 
 async function persistedIdentifiers(page: Page, identifiers: VerifyReleaseIdentifiers): Promise<boolean> {
-    const verified = await page.getByText(/^\s*(?:verified|published|released|live|approved|release verified)\s*$/i)
+    const status = await cmsStatus(page);
+    const verified = status ? /^(?:verified|published|released|live|approved)$/i.test(status) : await page.getByText(/^\s*(?:verified|published|released|live|approved|release verified)\s*$/i)
         .filter({ visible: true }).evaluateAll(nodes => nodes.some(node =>
             !node.closest('nav, aside, a, button, select, label, [role="dialog"], dialog, .modal.show'),
         )).catch(() => false);
-    if (!verified) return false;
-    const text = (await page.locator('body').innerText()).toUpperCase();
+    // The Upload DSP badge outranks any stray "Approved"/"Live" text elsewhere on the page.
+    if (!verified || await isUploading(page)) return false;
+    // Album tracks sit in collapsed sections, so read every text node rather than only the visible text.
+    const text = (await page.locator('body').evaluate(body => {
+        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+        const parts: string[] = [];
+        while (walker.nextNode()) parts.push(walker.currentNode.textContent ?? '');
+        return parts.join(' ');
+    }).catch(() => '')).toUpperCase();
     return new RegExp(`\\b${identifiers.upc}\\b`).test(text)
         && identifiers.isrcs.every(isrc => new RegExp(`\\b${isrc}\\b`).test(text));
 }
@@ -98,14 +107,15 @@ async function verificationFields(panel: Locator) {
     return { inputs, descriptions };
 }
 
-async function waitForVerification(page: Page, identifiers: VerifyReleaseIdentifiers, timeout: number): Promise<boolean> {
+async function waitForVerification(page: Page, identifiers: VerifyReleaseIdentifiers, timeout: number, releaseUrl: string): Promise<boolean> {
     const deadline = Date.now() + timeout;
     do {
+        if (page.url() !== releaseUrl) return false; // Submitting redirected to another page.
         if (await persistedIdentifiers(page, identifiers)) return true;
         const errors = await page.locator('.alert-danger, .text-danger, [data-validation-error], [role="alert"][class*="error" i]')
-            .filter({ visible: true }).allInnerTexts();
+            .filter({ visible: true }).allInnerTexts().catch(() => []);
         const message = errors.map(text => text.trim()).filter(Boolean).join('; ');
-        if (message) throw new Error(`SOUNDFRESH_VERIFY_REJECTED:${message}`);
+        if (message && page.url() === releaseUrl) throw new Error(`SOUNDFRESH_VERIFY_REJECTED:${message}`);
         await page.waitForTimeout(100);
     } while (Date.now() < deadline);
     return false;
@@ -121,6 +131,7 @@ export async function verifySoundfreshRelease(
         throw new Error('UPC_ISRC_VALIDATION_FAILED');
     }
     if (await persistedIdentifiers(page, identifiers)) return;
+    const releaseUrl = page.url();
     const action = page.getByRole('button', { name: /(?:verify|verified)\s+release/i })
         .or(page.getByRole('link', { name: /(?:verify|verified)\s+release/i }))
         .or(page.locator('button, a, [role="button"]').filter({ hasText: /(?:verify|verified)\s+release/i }))
@@ -158,7 +169,8 @@ export async function verifySoundfreshRelease(
     const submit = verificationSubmit(panel);
     await submit.waitFor({ state: 'visible', timeout }).catch(() => { throw new Error('SOUNDFRESH_UI_CHANGED:verify_submit'); });
     await submit.click({ timeout });
-    if (!await waitForVerification(page, identifiers, timeout)) throw new Error('SOUNDFRESH_VERIFY_NOT_CONFIRMED:status or identifiers not updated');
-    await page.reload({ waitUntil: 'domcontentloaded', timeout });
-    if (!await waitForVerification(page, identifiers, timeout)) throw new Error('SOUNDFRESH_VERIFY_NOT_CONFIRMED:status or identifiers did not persist after reload');
+    // Only the release page opened again proves the CMS saved it.
+    await waitForVerification(page, identifiers, timeout, releaseUrl);
+    await page.goto(releaseUrl, { waitUntil: 'domcontentloaded', timeout });
+    if (!await waitForVerification(page, identifiers, timeout, releaseUrl)) throw new Error('SOUNDFRESH_VERIFY_NOT_CONFIRMED:status or identifiers did not persist after reload:status=' + await cmsStatus(page));
 }

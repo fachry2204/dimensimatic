@@ -303,10 +303,26 @@ final class PlaywrightClient
                 $workerError = $workerMessage;
             }
 
-            throw new RuntimeException($workerError, $response->status());
+            throw new RuntimeException($workerError.$this->storeErrorScreenshot($response->json('screenshot_base64')), $response->status());
         }
 
         $response->throw();
+    }
+
+    /** Saves the worker's failure screenshot and returns a marker the UI turns into an image. */
+    private function storeErrorScreenshot(mixed $base64): string
+    {
+        $bytes = is_string($base64) && $base64 !== '' ? base64_decode($base64, true) : false;
+        if ($bytes === false || ! str_starts_with($bytes, "\x89PNG")) {
+            return '';
+        }
+        $id = (string) \Illuminate\Support\Str::uuid();
+        $directory = storage_path('app/error-screenshots');
+        if (! is_dir($directory) && ! @mkdir($directory, 0775, true) && ! is_dir($directory)) {
+            return '';
+        }
+
+        return file_put_contents($directory.'/'.$id.'.png', $bytes) === false ? '' : ' [screenshot:'.$id.']';
     }
 
     private function signed(string $timestamp, string $nonce, string $signature): PendingRequest

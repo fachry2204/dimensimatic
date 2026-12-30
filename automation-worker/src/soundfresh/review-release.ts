@@ -1,6 +1,9 @@
 import type { Locator, Page } from "playwright";
+import { cmsStatus } from "./upload-release.js";
 
 async function isUnderReview(page: Page): Promise<boolean> {
+    const status = await cmsStatus(page);
+    if (status) return /^under\s*review$/i.test(status);
     return page.getByText(/^\s*under\s*review\s*$/i).filter({ visible: true }).evaluateAll(nodes =>
         nodes.some(node => !node.closest('nav, aside, a, button, select, [role="dialog"], dialog, .modal.show')),
     ).catch(() => false);

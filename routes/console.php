@@ -10,8 +10,10 @@ Artisan::command('dimensimatic:check-update', function (\App\Services\Automation
 })->purpose('Check GitHub updates outside web requests.');
 
 Schedule::command('soundon:cleanup')->hourly()->withoutOverlapping();
+Schedule::command('automation:cleanup-error-screenshots')->hourly()->withoutOverlapping();
 Schedule::command('soundon:session:health')->everyThirtyMinutes()->withoutOverlapping();
-Schedule::command('dimensimatic:auto-run')->everyMinute()->withoutOverlapping();
+// No withoutOverlapping: its lock lasts 24 hours if the app closes mid-check. The command has its own short lock.
+Schedule::command('dimensimatic:auto-run')->everyMinute();
 if (config('automation.schedule_enabled')) {
     Schedule::command('soundon:process-pending --limit=10')->everyTenMinutes()->withoutOverlapping()->onOneServer();
 }

@@ -3,6 +3,8 @@
 namespace App\Actions\Automation;
 
 use App\Models\PublishRelease;
+use App\Models\ReleaseJob;
+use App\Models\SoundOnLink;
 
 final class StoreCmsPublishReleases
 {
@@ -29,6 +31,11 @@ final class StoreCmsPublishReleases
                     $item->error = null;
                 }
                 $item->draft_id = 'cms-'.$cmsId;
+                // Keep the exact SoundOn draft link saved after upload, so it can be opened directly.
+                $saved = SoundOnLink::where('cms_release_id', $cmsId)->first();
+                $draftLink = $saved?->draft_url ?: $saved?->release_url
+                    ?: ReleaseJob::query()->where('soundfresh_release_id', $cmsId)->whereNotNull('soundon_draft_url')->value('soundon_draft_url');
+                if (filled($draftLink)) $item->draft_url = $draftLink;
                 $item->save();
             }
             $ids[] = $item->id;

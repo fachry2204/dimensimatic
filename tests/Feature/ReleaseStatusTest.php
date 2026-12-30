@@ -27,6 +27,48 @@ final class ReleaseStatusTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_new_automatic_run_is_followed_only_after_it_has_rows(): void
+    {
+        $this->seed(AccessControlSeeder::class);
+        $viewer = User::factory()->create();
+        $viewer->assignRole('Viewer');
+        $make = fn (string $key, AutomationRun $run) => ReleaseJob::query()->create([
+            'automation_run_id' => $run->id, 'soundfresh_release_id' => $key, 'soundfresh_release_url' => 'https://soundfresh.example/'.$key,
+            'idempotency_key' => $key, 'release_title' => $key, 'artist_name' => 'A', 'status' => 'completed', 'checkpoint' => 'draft_saved',
+            'soundfresh_workflow_status' => 'uploading', 'soundon_check_status' => 'detected',
+        ]);
+        $old = AutomationRun::query()->create(['status' => 'completed', 'summary_json' => ['purpose' => 'soundon_status_check', 'automatic_run' => true]]);
+        $make('OLD-1', $old);
+        $component = Livewire::actingAs($viewer)->test(ReleaseStatus::class)->assertSet('statusRunId', $old->id);
+
+        $new = AutomationRun::query()->create(['status' => 'queued', 'created_at' => now()->addMinute(), 'summary_json' => ['purpose' => 'soundon_status_check', 'automatic_run' => true]]);
+        $component->call('pollStatusUpdates')->assertSet('statusRunId', $old->id);
+
+        $make('NEW-1', $new);
+        $component->call('pollStatusUpdates')->assertSet('statusRunId', $new->id);
+    }
+
+    public function test_checked_releases_stay_listed_when_another_scan_moved_them_to_a_newer_run(): void
+    {
+        $this->seed(AccessControlSeeder::class);
+        $viewer = User::factory()->create();
+        $viewer->assignRole('Viewer');
+        $make = fn (string $key, AutomationRun $run) => ReleaseJob::query()->create([
+            'automation_run_id' => $run->id, 'soundfresh_release_id' => $key, 'soundfresh_release_url' => 'https://soundfresh.example/'.$key,
+            'idempotency_key' => $key, 'release_title' => 'Judul '.$key, 'artist_name' => 'A', 'status' => 'completed', 'checkpoint' => 'draft_saved',
+            'soundfresh_workflow_status' => 'uploading', 'soundon_check_status' => 'detected', 'soundon_release_status' => 'live',
+        ]);
+        $first = AutomationRun::query()->create(['status' => 'completed', 'summary_json' => ['purpose' => 'soundon_status_check']]);
+        $second = AutomationRun::query()->create(['status' => 'completed', 'summary_json' => ['purpose' => 'soundon_status_check']]);
+        $make('R-1', $first);
+        $make('R-2', $second);
+
+        Livewire::actingAs($viewer)->test(ReleaseStatus::class)
+            ->set('statusRunId', $first->id)->set('soundOnStatus', 'all')
+            ->assertSee('Judul R-1')
+            ->assertSee('Judul R-2');
+    }
+
     public function test_viewer_can_open_release_status_and_see_release(): void
     {
         $this->seed(AccessControlSeeder::class);
@@ -237,7 +279,7 @@ final class ReleaseStatusTest extends TestCase
         ]);
         Livewire::test(ReleaseStatus::class)
             ->call('openRejectInSoundfresh', $job->id)
-            ->assertSet('rejectReason', 'Audio tidak memenuhi ketentuan')
+            ->assertSet('rejectReason', fn ($reason) => str_contains($reason, 'Audio tidak memenuhi ketentuan') && str_contains($reason, 'Rilisan Harus Ditolak') && str_contains($reason, 'ajukan kembali'))
             ->set('rejectReason', 'Pesan penolakan yang telah dikonfirmasi operator')
             ->call('rejectInSoundfresh')
             ->assertSet('syncMessage', 'Reject untuk Rilisan Harus Ditolak telah diantrikan. Worker akan mengirim alasan ke Dimensi Suara.');
@@ -857,7 +899,8 @@ final class ReleaseStatusTest extends TestCase
         foreach ([
             ['under_review', 'Hanya Under Review'],
             ['uploading', 'Hanya Uploading'],
-            ['verified', 'Jangan Tampilkan Verified'],
+            ['verified', 'Sudah Verified'],
+            ['rejected', 'Sudah Ditolak'],
         ] as $index => [$workflowStatus, $title]) {
             ReleaseJob::query()->create([
                 'automation_run_id' => $run->id,
@@ -876,15 +919,15 @@ final class ReleaseStatusTest extends TestCase
             ->set('checkSourceTab', 'uploading')
             ->assertSee('Hanya Uploading')
             ->assertDontSee('Hanya Under Review')
-            ->assertDontSee('Jangan Tampilkan Verified')
+            ->assertSee('Sudah Verified')->assertSee('Sudah Ditolak')
             ->set('checkSourceTab', 'under_review')
             ->assertSee('Hanya Under Review')
             ->assertDontSee('Hanya Uploading')
-            ->assertDontSee('Jangan Tampilkan Verified')
+            ->assertDontSee('Sudah Verified')
             ->set('checkSourceTab', 'both')
             ->assertSee('Hanya Under Review')
             ->assertSee('Hanya Uploading')
-            ->assertDontSee('Jangan Tampilkan Verified');
+            ->assertSee('Sudah Verified')->assertSee('Sudah Ditolak');
     }
 
     public function test_bulk_status_check_replaces_saved_statuses_and_rechecks_all_current_uploads(): void
